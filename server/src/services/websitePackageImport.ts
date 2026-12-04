@@ -31,7 +31,7 @@ import type { WebsiteActor } from "./websiteActor.js";
 
 export const MAX_PACKAGE_SIZE = 2 * 1024 * 1024 * 1024; // 2 GB compressed limit
 export const MAX_UNCOMPRESSED_SIZE = 4 * 1024 * 1024 * 1024; // 4 GB uncompressed limit (zip bomb defense)
-export const MAX_FILE_COUNT = 500; // max entries in zip
+export const MAX_FILE_COUNT = 3000; // max entries in zip (a 30-page site with a full gallery runs to ~1,600)
 export const MAX_SINGLE_FILE_SIZE = 2 * 1024 * 1024 * 1024; // 2 GB per single asset
 
 export type DiscoveredPage = {
