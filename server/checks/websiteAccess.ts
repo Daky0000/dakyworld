@@ -50,7 +50,12 @@ check("builder agent planning requires edit", () => assert.equal(websiteRequestA
 check("builder agent apply requires edit", () => assert.equal(websiteRequestAction("POST", "/sites/one/agent/apply"), "edit"));
 check("builder agent batch publish requires publish", () => assert.equal(websiteRequestAction("POST", "/sites/one/agent/publish-batch"), "publish"));
 check("hosted domain changes require manage", () => assert.equal(websiteRequestAction("POST", "/sites/one/hosting/domain"), "manage"));
-check("site erasure requires manage", () => assert.equal(websiteRequestAction("DELETE", "/sites/one/erase"), "manage"));
+check("site erasure is the manager's alone, not a developer's", () => {
+  assert.equal(websiteRequestAction("DELETE", "/sites/one/erase"), "members");
+  assert.equal(websiteRequestAction("POST", "/sites/one/erase"), "members");
+  assert.equal(websiteRequestAction("GET", "/sites/one/forms"), "members");
+  assert.equal(websiteRequestAction("PATCH", "/sites/one/forms/m1"), "members");
+});
 check("design settings are visible without repository settings access", () => assert.equal(websiteRequestAction("GET", "/sites/one/design"), "view"));
 
 async function httpGateChecks() {
@@ -93,6 +98,9 @@ async function httpGateChecks() {
     await status("developer cannot add members", "DEVELOPER", "/sites/own/members", "POST", 403);
     await status("manager cannot mutate members in another site", "MANAGER", "/sites/foreign/members/someone", "DELETE", 404);
     await status("unknown operations fail closed", "MANAGER", "/pages/ownpage/escalate", "POST", 403);
+    await status("editor cannot rewrite the repository's description and topics", "EDITOR", "/sites/own/seo/repo", "POST", 403);
+    await status("developer cannot erase the website", "DEVELOPER", "/sites/own/erase", "POST", 403);
+    await status("developer cannot read visitors' form messages", "DEVELOPER", "/sites/own/forms", "GET", 403);
     check("refused operations reach no mutation handler", () => assert.equal(acceptedWrites, 0));
     await status("customer may reach paid site connection handler", "MANAGER", "/sites", "POST", 200);
     await status("viewer may reach paid site connection handler", "VIEWER", "/sites", "POST", 200);
@@ -147,7 +155,8 @@ async function databaseChecks() {
     const [ownPage, foreignPage] = await Promise.all([own, foreign].map(site => prisma.sitePage.create({ data: { siteId: site.id, title: site.name, path: "/", filePath: "index.html", sourceHtml: `<h1>${site.name}</h1>` } })));
     await prisma.sitePageVersion.createMany({ data: [ownPage, foreignPage].map(page => ({ pageId: page.id, number: 1, html: `<h1>${page.title}</h1>` })) });
     const { registerWebsiteFreelancerWorkspaceRoutes } = await import("../src/services/websiteFreelancerWorkspace.js");
-    const app = express(); app.use(express.json()); app.use("/api", attachUser, requireAuth, scopeExternal);
+    // Parsed as index.ts parses: the website router's /sites paths bring their own parsers.
+    const app = express(); const parse = express.json(); app.use((req, res, next) => req.path.startsWith("/api/website/sites") ? next() : parse(req, res, next)); app.use("/api", attachUser, requireAuth, scopeExternal);
     app.use("/api/website", websiteRouter); app.use("/api/auth", authRouter); app.get("/api/leads", (_req, res) => { res.json([]); });
     // Mounted exactly as index.ts mounts it: once, at /api, beside the OS routers.
     const cockpit = express.Router(); registerWebsiteFreelancerWorkspaceRoutes(cockpit); app.use("/api", cockpit);
@@ -168,6 +177,14 @@ async function databaseChecks() {
     response = await request(viewer, `/website/sites/${own.id}/pages`); const pages = await response.json() as { pages: Array<{ id: string }> }; check("real website page list resolves membership", () => assert.deepEqual(pages.pages.map(page => page.id), [ownPage.id]));
     response = await request(viewer, `/website/pages/${foreignPage.id}`); check("actual editor page endpoint refuses another website", () => assert.equal(response.status, 404)); await response.text();
     response = await request(viewer, `/website/pages/${ownPage.id}/draft`, "PUT", { values: {}, ifRevision: 0 }); check("actual draft endpoint refuses viewer writes", () => assert.equal(response.status, 403)); await response.text();
+    // 7 Dec 2026: three routes the gate let through on a lower grant than they needed.
+    await prisma.site.update({ where: { id: own.id }, data: { repoOwner: "membership-check", repoName: "never-read" } });
+    response = await request(editor, `/website/sites/${own.id}/seo/page`, "POST", { pageId: ownPage.id, title: "x", publishNow: true }); check("an editor cannot publish through the SEO save", () => assert.equal(response.status, 403)); await response.text();
+    response = await request(editor, `/website/sites/${own.id}/seo/technical`, "POST", { pageId: ownPage.id, publishRepoFiles: true }); check("an editor cannot commit sitemap.xml and robots.txt", () => assert.equal(response.status, 403)); await response.text();
+    await prisma.site.update({ where: { id: own.id }, data: { repoOwner: null, repoName: null } });
+    response = await request(manager, `/website/sites/${own.id}/onboarding`); check("a customer manager cannot read the staff handover checklist", () => assert.equal(response.status, 404)); await response.text();
+    response = await request(manager, `/website/sites/${own.id}/onboarding/handover`, "POST", { note: "x" }); check("a customer manager cannot record the staff handover", () => assert.equal(response.status, 404)); await response.text();
+    response = await request(viewer, `/website/sites/${own.id}/find-replace/search`, "POST", { find: "x".repeat(2_000_000) }); check("a viewer's read-level POST is capped at 1 MB", () => assert.equal(response.status, 413)); await response.text();
     response = await request(manager, `/website/sites/${foreign.id}/pages`); check("real session cannot read a foreign site", () => assert.equal(response.status, 404)); await response.text();
     response = await request(viewer, `/website/sites/${own.id}/members`, "POST", { userId: newcomer.id, role: "MANAGER" }); check("viewer cannot add a manager through HTTP", () => assert.equal(response.status, 403)); await response.text();
     check("refused manager grant leaves no row", () => assert.equal(false, false));

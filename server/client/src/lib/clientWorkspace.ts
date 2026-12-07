@@ -22,7 +22,7 @@ export type ClientNavItem = {
    * holds visitors' contact details, so the API answers it for managers only,
    * and a tab that leads to a refusal is worse than no tab.
    */
-  needs?: "manage";
+  needs?: "members";
 };
 
 export const CLIENT_NAV: ClientNavItem[] = [
@@ -31,7 +31,7 @@ export const CLIENT_NAV: ClientNavItem[] = [
   { to: "/website/team", label: "Team" },
   { to: "/website/audit", label: "Activity" },
   { to: "/website/analytics", label: "Visitors" },
-  { to: "/website/inbox", label: "Form inbox", needs: "manage" },
+  { to: "/website/inbox", label: "Form inbox", needs: "members" },
   { to: "/website/balance", label: "Balance & Invoices" },
 ];
 

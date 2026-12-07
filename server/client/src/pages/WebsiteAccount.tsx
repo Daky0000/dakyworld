@@ -228,7 +228,7 @@ function SiteRow({ site }: { site: SiteSummary }) {
 
 function WebsitesSection() {
   const sites = useQuery({ queryKey: ["website", "sites", "account"], queryFn: ({ signal }) => api.get<SiteSummary[]>("/website/sites?limit=100", signal) });
-  const yours = (sites.data ?? []).filter((site) => site.capabilities?.manage);
+  const yours = (sites.data ?? []).filter((site) => site.capabilities?.members);
   if (!sites.isLoading && yours.length === 0) return null;
   return (
     <Section title="Your websites" intro="Take a copy of everything we hold for a website — its pages, history and the list of its pictures — or delete it.">

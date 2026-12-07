@@ -43,11 +43,23 @@ export function isTlsOrConnectionError(error: unknown): boolean {
   );
 }
 
+/**
+ * Fetching a local address is a development convenience. It reads the same
+ * deployed-host markers as `DEV_NO_AUTH` in middleware/auth.ts, because
+ * `DEV_NO_AUTH=true` is set on the live service and NODE_ENV alone would be
+ * the only thing standing between a customer's import URL and localhost.
+ */
+function loopbackAllowed(): boolean {
+  const deployed = Boolean(process.env.RAILWAY_ENVIRONMENT || process.env.RAILWAY_PROJECT_ID || process.env.RAILWAY_SERVICE_ID
+    || process.env.RENDER || process.env.FLY_APP_NAME || process.env.DYNO || process.env.VERCEL || process.env.KUBERNETES_SERVICE_HOST);
+  return process.env.NODE_ENV === "development" && process.env.DEV_NO_AUTH === "true" && !deployed;
+}
+
 /** A page's text, and the response headers that say which host sent it. */
 export type WebsitePage = { text: string; headers: Record<string, string> };
 
 async function executeFetchWebsitePage(address: string, extraHeaders: Record<string, string> = {}): Promise<WebsitePage> {
-  const allowLoopback = process.env.NODE_ENV === "development" && process.env.DEV_NO_AUTH === "true";
+  const allowLoopback = loopbackAllowed();
   const signal = AbortSignal.timeout(20_000);
   let url = new URL(address);
   for (let hop = 0; hop <= 5; hop++) {
@@ -241,7 +253,7 @@ export async function requestWebsite(address: string, options: {
   timeoutMs?: number;
 } = {}): Promise<WebsiteResponse> {
   const url = new URL(address);
-  const allowLoopback = process.env.NODE_ENV === "development" && process.env.DEV_NO_AUTH === "true";
+  const allowLoopback = loopbackAllowed();
   const pinned = await resolveWebsiteAddress(url, allowLoopback);
   const signal = AbortSignal.timeout(options.timeoutMs ?? 30_000);
   const maxBytes = options.maxBytes ?? 8 * 1024 * 1024;

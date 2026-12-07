@@ -7,6 +7,7 @@ import { READINESS_LABEL, sharedCandidates } from "./website/index.js";
 import { pageSource, WebsiteError } from "./website/site.js";
 import { isWordPressSite } from "./websiteWordPress.js";
 import { money, productAccess } from "./products.js";
+import { canManageWebsiteConnection } from "./websiteAccess.js";
 
 /**
  * Getting a customer's website ready, as a list rather than as folklore.
@@ -225,7 +226,18 @@ export function registerWebsiteOnboarding(router: Router, access: Access) {
     void fn(req, res).catch(next);
   };
 
+  /**
+   * The handover checklist is DakyXTech's: it names the client's billing and
+   * retainer, and recording the handover is a staff statement. A customer
+   * who manages their own site holds site "manage" but no global grant, so
+   * the gate's site check alone let them read it by URL (7 Dec 2026).
+   */
+  const staffOnly = (req: Request) => {
+    if (!canManageWebsiteConnection(req)) throw new WebsiteError(404, "That website page is not available.");
+  };
+
   router.get("/sites/:siteId/onboarding", handler(async (req, res) => {
+    staffOnly(req);
     const site = await access.loadSite(req, req.params.siteId);
     const result = await onboardingSteps(site);
     res.json({ site: { id: site.id, name: site.name, publicUrl: site.publicUrl }, ...result });
@@ -233,6 +245,7 @@ export function registerWebsiteOnboarding(router: Router, access: Access) {
 
   /** Marks the handover conversation as had. The one thing nothing can derive. */
   router.post("/sites/:siteId/onboarding/handover", handler(async (req, res) => {
+    staffOnly(req);
     const site = await access.loadSite(req, req.params.siteId);
     const body = z.object({ note: z.string().trim().max(2000).default("") }).parse(req.body);
     await prisma.siteAuditEvent.create({

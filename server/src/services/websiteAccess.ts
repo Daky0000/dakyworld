@@ -121,7 +121,7 @@ export function getWebsiteCapabilities(req: WebsiteActor, siteId: string, reader
 export async function assertWebsiteSiteAccess(req: WebsiteActor, siteId: string, action: WebsiteAction = "view", reader = accessReader) {
   const access = await getWebsiteCapabilities(req, siteId, reader);
   if (!access.capabilities.view) throw new WebsiteError(404, "That website is not available to this account.");
-  if (!access.capabilities[action]) throw new WebsiteError(403, `Your access to this website does not include ${action === "members" ? "managing members" : action === "source" ? "changing source files" : action === "manage" ? "managing settings" : action === "edit" ? "editing" : action === "publish" ? "publishing" : "reviewing"}.`);
+  if (!access.capabilities[action]) throw new WebsiteError(403, `Your access to this website does not include ${action === "members" ? "the website manager's own actions (its members, form messages and deleting it)" : action === "source" ? "changing source files" : action === "manage" ? "managing settings" : action === "edit" ? "editing" : action === "publish" ? "publishing" : "reviewing"}.`);
   return access;
 }
 
@@ -138,9 +138,13 @@ export function websiteRequestAction(method: string, path: string): WebsiteActio
   if (!/^(GET|HEAD|POST|PUT|PATCH|DELETE)$/.test(method)) return null;
   if (/^\/sites\/[^/]+\/agent\/publish-batch\/?$/.test(path)) return "publish";
   if (/^\/sites\/[^/]+\/hosting\/(?:domain|verify)\/?$/.test(path)) return "manage";
-  if (/^\/sites\/[^/]+\/erase(?:\/cancel)?\/?$/.test(path)) return "manage";
+  // Erasing the website and reading its form messages are the owner's, the
+  // same capability as choosing who is on the site: a DEVELOPER holds
+  // "manage" for domains and deploys, and until 7 Dec 2026 that also let one
+  // delete the site and read visitors' messages.
+  if (/^\/sites\/[^/]+\/erase(?:\/cancel)?\/?$/.test(path)) return "members";
   // Messages from the site's forms carry visitors' names and contact details.
-  if (/^\/sites\/[^/]+\/forms(?:\/[^/]+)?\/?$/.test(path)) return "manage";
+  if (/^\/sites\/[^/]+\/forms(?:\/[^/]+)?\/?$/.test(path)) return "members";
   // Visit counts identify nobody, so anybody the site is shared with may read them.
   if (/^\/sites\/[^/]+\/visits\/?$/.test(path)) return "view";
   if (/^\/sites\/[^/]+\/members(?:\/[^/]+)?\/?$/.test(path)) return "members";
@@ -186,6 +190,11 @@ export function websiteRequestAction(method: string, path: string): WebsiteActio
   if (/^\/sites\/[^/]+\/video-uploads(?:\/(?:part|complete|abort))?\/?$/.test(path)) return "edit";
   if (/\/(?:scan|import)\/?$/.test(path)) return "manage";
   if (/^\/(?:sites|pages)\/[^/]+\/?$/.test(path)) return "manage";
+  // The repository's own description, homepage and topics are the
+  // connection's settings, not page content. (`/seo/page` with `publishNow`
+  // and `/seo/technical` with `publishRepoFiles` commit too; the body decides
+  // that, so their handlers ask for "publish" themselves.)
+  if (/^\/sites\/[^/]+\/seo\/repo\/?$/.test(path)) return "manage";
   // AI suggestions, SEO actions, comments, and agent plans produce draft/site changes.
   if (/\/(?:ai|suggest|assistant|agent|seo|insert-section|comments|health-monitor|escalations)(?:\/|$)/.test(path)) return "edit";
   if (/\/work-jobs\/[^/]+\/cancel$/.test(path)) return "edit";

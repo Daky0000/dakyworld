@@ -46,7 +46,7 @@ import { z } from "zod";
 
 import { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma.js";
-import { assertWebsiteConnectionChange, assertWebsiteClientChange, getWebsiteCapabilities, assertWebsiteSiteAccess, registerWebsiteMembership, websiteAccessGate, websiteCapabilities, websitePrincipal, websiteSiteFilter } from "../services/websiteAccess.js";
+import { assertWebsiteConnectionChange, assertWebsiteClientChange, getWebsiteCapabilities, assertWebsiteSiteAccess, registerWebsiteMembership, websiteAccessGate, websiteCapabilities, websitePrincipal, websiteRequestAction, websiteSiteFilter } from "../services/websiteAccess.js";
 import { recordPresence, removePresence } from "../services/websitePresence.js";
 // The engine comes through its one door — see services/website/index.ts for why.
 // `site.js` is the other half and stays separate on purpose: it is the part that
@@ -91,7 +91,12 @@ websiteRouter.use((req, res, next) => {
 
 // Business allows up to 2 GB uploads. A 2 GB ZIP package base64-encoded in JSON
 // takes ~2.67 GB, so the parser limit is 3 GB to allow full package payloads.
-websiteRouter.use(json({ limit: "3gb" }));
+// That ceiling is only for requests that can write. Read-level POSTs (find
+// and replace's search, presence) are open to a site's viewers, and before
+// 7 Dec 2026 a viewer could make the server buffer gigabytes through one.
+const bigBody = json({ limit: "3gb" });
+const readBody = json({ limit: "1mb" });
+websiteRouter.use((req, res, next) => (websiteRequestAction(req.method, req.path) === "view" ? readBody : bigBody)(req, res, next));
 
 // Plan features, ahead of every route. The table is `websiteTierFeature`;
 // registering this before any route means no route's position in this file
@@ -1016,7 +1021,7 @@ websiteRouter.get("/pages/:pageId/versions", async (req, res, next) => {
           summary,
           changedLabels,
           formattedDate: dateStr,
-          authorName: version.publishedBy?.name || "Dan",
+          authorName: version.publishedBy?.name || "A team member",
           affectedPagesCount: 1,
           touched: categoriseChanges(summary),
           rawValues: fieldValues(values),

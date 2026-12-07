@@ -106,7 +106,7 @@ export default function App() {
           <Route path="assets" element={<WebsiteAssets />} />
           <Route path="compatibility" element={<WebsiteCompatibility />} />
           <Route path="survey" element={<WebsiteSurvey />} />
-          <Route path="onboarding" element={<WebsiteGuard needs="view"><WebsiteOnboarding /></WebsiteGuard>} />
+          <Route path="onboarding" element={<Guard needs="website.manage"><WebsiteOnboarding /></Guard>} />
           <Route path="ai" element={<Guard needs="website.manage"><WebsiteAI /></Guard>} />
           <Route path="updates" element={<Guard needs="website.manage"><WebsiteUpdates /></Guard>} />
           <Route path="team" element={<WebsiteTeam />} />
@@ -169,7 +169,7 @@ export default function App() {
           <Route path="assets" element={<WebsiteAssets />} />
           <Route path="compatibility" element={<WebsiteCompatibility />} />
           <Route path="survey" element={<WebsiteSurvey />} />
-          <Route path="onboarding" element={<WebsiteGuard needs="view"><WebsiteOnboarding /></WebsiteGuard>} />
+          <Route path="onboarding" element={<Guard needs="website.manage"><WebsiteOnboarding /></Guard>} />
           <Route path="ai" element={<Guard needs="website.manage"><WebsiteAI /></Guard>} />
           <Route path="updates" element={<Guard needs="website.manage"><WebsiteUpdates /></Guard>} />
           <Route path="team" element={<WebsiteTeam />} />

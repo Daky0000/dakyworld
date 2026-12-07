@@ -44,8 +44,8 @@ for (const item of CLIENT_NAV) {
     const action = websiteRequestAction("GET", path);
     // A tab only managers are shown must be one the API answers for managers —
     // and every other tab must be readable by anybody the site was shared with.
-    if (item.needs === "manage") check(`${item.label} is offered to managers, and the API asks for exactly that`, action === "manage");
-    else check(`${item.label} reads as a view or members action, not a write`, action === "view" || action === "members");
+    if (item.needs) check(`${item.label} is offered only to those holding "${item.needs}", and the API asks for exactly that`, action === item.needs);
+    else check(`${item.label} reads as a view action, not a write`, action === "view" || action === "members");
   }
 }
 

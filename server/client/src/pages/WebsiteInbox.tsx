@@ -37,7 +37,7 @@ export function WebsiteInbox() {
   const qc = useQueryClient();
   const [params, setParams] = useSearchParams();
   const sites = useWebsiteSites();
-  const managed = useMemo(() => (sites.data ?? []).filter((site) => site.capabilities?.manage), [sites.data]);
+  const managed = useMemo(() => (sites.data ?? []).filter((site) => site.capabilities?.members), [sites.data]);
   const siteId = managed.some((site) => site.id === params.get("site")) ? params.get("site")! : managed[0]?.id;
   const site = managed.find((item) => item.id === siteId);
   const [box, setBox] = useState<"inbox" | "spam">("inbox");

@@ -19,6 +19,7 @@ import {
 import { setSiteSetting, updateSiteSettings } from "./websiteSiteSettings.js";
 import { invalidateSource } from "./website/sourceCache.js";
 import { assertEditAllowance, countPageEdit, writePageEdit } from "./websiteTierPlans.js";
+import { assertWebsiteSiteAccess } from "./websiteAccess.js";
 import { SECTION_TEMPLATES, injectSectionIntoHtml, type SectionKind } from "./websiteSectionTemplates.js";
 
 export interface PageSeoData {
@@ -567,6 +568,10 @@ export function registerWebsiteSeoRoutes(
       // a draft of it here could never be published.
       if (isWordPressSite(site)) throw new WebsiteError(409, "This is a WordPress site, so its page titles, descriptions and social tags are set in WordPress — usually by an SEO plugin such as Yoast or Rank Math.");
       const body = pageSeoPatchSchema.parse(req.body ?? {});
+      // The gate classes every /seo route as editing; committing is
+      // publishing, so an editor without publish rights stops here, before
+      // the repository is read.
+      if (body.publishNow && siteRepo(site)) await assertWebsiteSiteAccess(req, site.id, "publish");
       const page = await prisma.sitePage.findFirst({ where: { id: body.pageId, siteId: site.id } });
       if (!page) throw new WebsiteError(404, "Page not found.");
 
@@ -662,6 +667,8 @@ export function registerWebsiteSeoRoutes(
           publishRepoFiles: z.boolean().optional().default(false),
         })
         .parse(req.body ?? {});
+      // Committing sitemap.xml and robots.txt is publishing, not editing.
+      if (body.publishRepoFiles && siteRepo(site)) await assertWebsiteSiteAccess(req, site.id, "publish");
 
       const page = await prisma.sitePage.findFirst({ where: { id: body.pageId, siteId: site.id } });
       if (!page) throw new WebsiteError(404, "Page not found.");
