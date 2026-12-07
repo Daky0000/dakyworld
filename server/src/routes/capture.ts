@@ -28,6 +28,7 @@ import {
   startBusinessSearch,
   type ResolvedSearch,
 } from "../services/businessSearch.js";
+import { CONTINENTS, WORLD } from "../services/worldPlaces.js";
 
 /**
  * Quick capture: paste a link or say what you want, then confirm.
@@ -327,7 +328,11 @@ const pick = z.object({
 });
 const businessSearchInput = z.object({
   business: pick,
-  location: pick,
+  location: pick.extend({
+    /** For an AI or random place: keep it inside this continent, or this country. */
+    continent: z.enum(CONTINENTS).nullish(),
+    country: z.string().max(80).nullish(),
+  }),
   maxResults: z.number().int().min(5).max(60).default(20),
   readWebsites: z.boolean().default(true),
   /** Resolve the choices and say what would be searched, without running it. */
@@ -340,7 +345,8 @@ captureRouter.get("/business-search/options", async (_req, res, next) => {
   try {
     const config = await readCaptureConfig();
     const locations = config.location && !LOCATION_IDEAS.includes(config.location) ? [config.location, ...LOCATION_IDEAS] : LOCATION_IDEAS;
-    res.json({ businesses: BUSINESS_IDEAS, locations, homeMarket: config.location });
+    const world = CONTINENTS.map((continent) => ({ continent, countries: WORLD[continent].map((c) => c.name) }));
+    res.json({ businesses: BUSINESS_IDEAS, locations, homeMarket: config.location, world });
   } catch (err) {
     next(err);
   }

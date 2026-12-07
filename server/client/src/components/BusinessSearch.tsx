@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api";
@@ -28,6 +28,118 @@ interface Options {
   businesses: string[];
   locations: string[];
   homeMarket: string;
+  world: Array<{ continent: string; countries: string[] }>;
+}
+
+/** Where an AI or random place may come from. */
+interface Scope {
+  continent: string | null;
+  country: string | null;
+}
+
+/**
+ * Continent first, then — optionally — one country in it, found by typing.
+ * Picking a country while "Anywhere" is selected moves the continent to the
+ * country's own, so the two can never disagree.
+ */
+function PlaceScope({
+  world,
+  scope,
+  onScope,
+}: {
+  world: Options["world"];
+  scope: Scope;
+  onScope: (scope: Scope) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const countries = useMemo(() => {
+    const pool = world
+      .filter((w) => !scope.continent || w.continent === scope.continent)
+      .flatMap((w) => w.countries.map((name) => ({ name, continent: w.continent })));
+    const q = query.trim().toLowerCase();
+    return (q ? pool.filter((c) => c.name.toLowerCase().includes(q)) : pool).sort((a, b) => a.name.localeCompare(b.name));
+  }, [world, scope.continent, query]);
+
+  const chip = (active: boolean) =>
+    `rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+      active ? "border-ink bg-ink text-white" : "border-line bg-white text-muted hover:border-ink/40 hover:text-ink"
+    }`;
+
+  return (
+    <div className="mt-3 space-y-3">
+      <div>
+        <span className="block text-[11px] font-medium uppercase tracking-[.06em] text-muted">Continent</span>
+        <div className="mt-1.5 flex flex-wrap gap-1.5" role="radiogroup" aria-label="Continent">
+          <button type="button" role="radio" aria-checked={!scope.continent} className={chip(!scope.continent)} onClick={() => onScope({ continent: null, country: null })}>
+            Anywhere
+          </button>
+          {world.map((w) => (
+            <button
+              key={w.continent}
+              type="button"
+              role="radio"
+              aria-checked={scope.continent === w.continent}
+              className={chip(scope.continent === w.continent)}
+              onClick={() => onScope({ continent: w.continent, country: null })}
+            >
+              {w.continent}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div>
+        <span className="block text-[11px] font-medium uppercase tracking-[.06em] text-muted">Country</span>
+        {scope.country ? (
+          <div className="mt-1.5 flex items-center gap-2">
+            <span className="rounded-full border border-ink bg-ink px-2.5 py-1 text-[11px] font-medium text-white">{scope.country}</span>
+            <button type="button" className="text-[11px] text-muted underline hover:text-ink" onClick={() => onScope({ ...scope, country: null })}>
+              Any country instead
+            </button>
+          </div>
+        ) : (
+          <>
+            <p className="mt-1 text-[11px] text-muted">
+              Any country {scope.continent ? `in ${scope.continent}` : "in the world"} — or search to choose one:
+            </p>
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={`Search ${scope.continent ? `${scope.continent} ` : ""}countries…`}
+              className="input mt-1.5 text-sm"
+              aria-label="Search countries"
+            />
+            <div className="mt-1.5 max-h-36 overflow-y-auto rounded-lg border border-line/70 bg-white p-1.5">
+              {countries.length === 0 ? (
+                <p className="px-1 py-1 text-[11px] text-muted">No country matches "{query}".</p>
+              ) : (
+                <div className="flex flex-wrap gap-1">
+                  {countries.map((c) => (
+                    <button
+                      key={c.name}
+                      type="button"
+                      className={chip(false)}
+                      onClick={() => {
+                        onScope({ continent: c.continent, country: c.name });
+                        setQuery("");
+                      }}
+                    >
+                      {c.name}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function scopeLabel(scope: Scope): string {
+  return scope.country ?? scope.continent ?? "anywhere in the world";
 }
 
 const MODES: Array<{ mode: PickMode; label: string; hint: string }> = [
@@ -47,7 +159,9 @@ function ModeChooser({
   onValue,
   listId,
   options,
+  chips,
   placeholder,
+  children,
 }: {
   title: string;
   step: string;
@@ -57,7 +171,11 @@ function ModeChooser({
   onValue: (value: string) => void;
   listId: string;
   options: string[];
+  /** Quick picks under the box; the first six options when not given. */
+  chips?: string[];
   placeholder: string;
+  /** Shown under the explanation when the mode is AI or random. */
+  children?: ReactNode;
 }) {
   return (
     <div className="rounded-xl border border-line/70 bg-cream/10 p-4">
@@ -99,7 +217,7 @@ function ModeChooser({
             ))}
           </datalist>
           <div className="mt-2 flex flex-wrap gap-1.5">
-            {options.slice(0, 6).map((o) => (
+            {(chips ?? options.slice(0, 6)).map((o) => (
               <button
                 key={o}
                 type="button"
@@ -112,7 +230,10 @@ function ModeChooser({
           </div>
         </>
       ) : (
-        <p className="mt-3 text-xs leading-relaxed text-muted">{MODES.find((m) => m.mode === mode)?.hint}. You'll see the choice before anything runs.</p>
+        <>
+          <p className="mt-3 text-xs leading-relaxed text-muted">{MODES.find((m) => m.mode === mode)?.hint}. You'll see the choice before anything runs.</p>
+          {children}
+        </>
       )}
     </div>
   );
@@ -126,6 +247,7 @@ export function BusinessSearch() {
   const [locationMode, setLocationMode] = useState<PickMode>("typed");
   const [business, setBusiness] = useState("");
   const [location, setLocation] = useState("");
+  const [scope, setScope] = useState<Scope>({ continent: null, country: null });
   const [maxResults, setMaxResults] = useState(20);
   const [readWebsites, setReadWebsites] = useState(true);
   const [plan, setPlan] = useState<Resolved | null>(null);
@@ -144,11 +266,11 @@ export function BusinessSearch() {
   }, [options?.homeMarket]);
 
   // Any change to the choices makes an earlier plan stale.
-  useEffect(() => setPlan(null), [businessMode, locationMode, business, location]);
+  useEffect(() => setPlan(null), [businessMode, locationMode, business, location, scope]);
 
   const body = (extra: Record<string, unknown>) => ({
     business: { mode: businessMode, value: business },
-    location: { mode: locationMode, value: location },
+    location: { mode: locationMode, value: location, continent: scope.continent, country: scope.country },
     maxResults,
     readWebsites,
     ...extra,
@@ -233,8 +355,13 @@ export function BusinessSearch() {
           onValue={setLocation}
           listId="business-search-places"
           options={options?.locations ?? []}
-          placeholder="e.g. Kumasi, Ghana"
-        />
+          placeholder="e.g. Kumasi, Ghana or Lisbon, Portugal"
+          chips={[options?.homeMarket, "London, United Kingdom", "Dubai, United Arab Emirates", "Toronto, Canada", "Lagos, Nigeria", "Sydney, Australia"].filter(
+            (x, i, all): x is string => Boolean(x) && all.indexOf(x) === i,
+          ).slice(0, 6)}
+        >
+          {options?.world && <PlaceScope world={options.world} scope={scope} onScope={setScope} />}
+        </ModeChooser>
       </div>
 
       <div className="mt-4 grid gap-4 rounded-xl border border-line/70 p-4 sm:grid-cols-2">
@@ -285,7 +412,11 @@ export function BusinessSearch() {
         ) : typedMissing ? (
           <p className="text-muted">Fill in the box{businessMode === "typed" && locationMode === "typed" ? "es" : ""} above, or switch it to "Let AI decide" or "Surprise me".</p>
         ) : (
-          <p className="text-muted">Press "Show me the plan" to see what the AI or the random pick chose — or just run it.</p>
+          <p className="text-muted">
+            Press "Show me the plan" to see what the AI or the random pick chose
+            {locationMode !== "typed" ? <> (the place will be in <strong className="text-ink">{scopeLabel(scope)}</strong>)</> : null} — or just
+            run it.
+          </p>
         )}
       </div>
 

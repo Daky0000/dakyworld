@@ -1,8 +1,8 @@
 import { prisma } from "../lib/prisma.js";
 import { callModel } from "../lib/models/call.js";
-import { readCaptureConfig } from "./captureConfig.js";
 import { runSource } from "./scraperRunner.js";
 import { ENGINE_SOURCE_KEY } from "./scraping/providerRouter.js";
+import { CONTINENTS, WORLD, findCountry, placesIn, type Continent } from "./worldPlaces.js";
 
 /**
  * "Find businesses": the free search on the internal engine, for a person who
@@ -54,34 +54,26 @@ export const BUSINESS_IDEAS = [
   "marketing agencies",
 ];
 
-export const LOCATION_IDEAS = [
-  "Accra, Ghana",
-  "East Legon, Accra, Ghana",
-  "Osu, Accra, Ghana",
-  "Tema, Ghana",
-  "Kumasi, Ghana",
-  "Takoradi, Ghana",
-  "Cape Coast, Ghana",
-  "Tamale, Ghana",
-  "Koforidua, Ghana",
-  "Ho, Ghana",
-  "Sunyani, Ghana",
-  "Lagos, Nigeria",
-  "Abuja, Nigeria",
-  "Nairobi, Kenya",
-  "Kigali, Rwanda",
-  "Abidjan, Côte d'Ivoire",
-  "Lomé, Togo",
-];
+/** Suggestions for a typed place: every listed city, worldwide. */
+export const LOCATION_IDEAS = placesIn({});
 
 export interface PickInput {
   mode: PickMode;
   value?: string;
 }
 
+/**
+ * Where an AI or random place may come from. Neither set means anywhere in the
+ * world; a country narrows it further than a continent.
+ */
+export interface LocationScope {
+  continent?: Continent | null;
+  country?: string | null;
+}
+
 export interface BusinessSearchRequest {
   business: PickInput;
-  location: PickInput;
+  location: PickInput & LocationScope;
   maxResults: number;
   readWebsites: boolean;
 }
@@ -99,6 +91,36 @@ export interface ResolvedSearch {
 export class BusinessSearchError extends Error {}
 
 const clean = (value: string | undefined) => (value ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
+
+/** "Anywhere", "Europe", or "Ghana (Africa)": how the scope reads in a sentence. */
+export function describeScope(scope: LocationScope): string {
+  if (scope.country) return scope.country;
+  if (scope.continent) return scope.continent;
+  return "anywhere in the world";
+}
+
+/**
+ * A random city inside the scope. The country is drawn first and then the
+ * city, so a country with ten listed cities is no likelier than one with one,
+ * and places searched recently are skipped while any others remain.
+ */
+export function randomPlace(scope: LocationScope, used: Set<string>): string {
+  if (scope.country) return pick(placesIn({ country: scope.country }), used);
+  const continents = scope.continent ? [scope.continent] : [...CONTINENTS];
+  const countries = continents.flatMap((c) => WORLD[c]);
+  const fresh = countries.filter((country) => country.cities.some((city) => !used.has(`${city}, ${country.name}`.toLowerCase())));
+  const country = pick(fresh.length ? fresh : countries);
+  return pick(country.cities.map((city) => `${city}, ${country.name}`), used);
+}
+
+/** Does a place the model chose sit inside the scope it was given? */
+export function insideScope(place: string, scope: LocationScope): boolean {
+  if (!scope.country && !scope.continent) return true;
+  const countryPart = place.split(",").pop()?.trim() ?? "";
+  if (scope.country) return countryPart.toLowerCase() === scope.country.trim().toLowerCase() || place.toLowerCase().includes(scope.country.trim().toLowerCase());
+  const found = findCountry(countryPart);
+  return found ? found.continent === scope.continent : false;
+}
 
 function pick<T>(list: T[], avoid: Set<string> = new Set()): T {
   const fresh = list.filter((item) => !avoid.has(String(item).toLowerCase()));
@@ -139,7 +161,7 @@ const AI_SCHEMA = {
 
 async function askModel(
   fixed: { business?: string; location?: string },
-  market: string,
+  scope: LocationScope,
   recent: Array<{ business: string; location: string }>,
 ): Promise<{ business: string; location: string; why: string }> {
   const { data } = await callModel<{ business: string; location: string; why: string }>({
@@ -155,7 +177,14 @@ async function askModel(
       "businesses are numerous. Answer with JSON only.",
     prompt: () =>
       [
-        `Home market: ${market}.`,
+        "DakyXTech is based in Ghana and works remotely, so clients can be anywhere.",
+        !fixed.location
+          ? scope.country
+            ? `The place must be a city in ${scope.country}. Write it as "City, ${scope.country}".`
+            : scope.continent
+              ? `The place must be a city in a country in ${scope.continent}. Write it as "City, Country".`
+              : "The place can be a city in any country. Vary the country; do not default to Africa."
+          : "",
         fixed.business ? `The kind of business is fixed: "${fixed.business}". Choose only the place.` : "",
         fixed.location ? `The place is fixed: "${fixed.location}". Choose only the kind of business.` : "",
         recent.length
@@ -179,7 +208,6 @@ export async function resolveSearch(request: BusinessSearchRequest): Promise<Res
   if (request.business.mode === "typed" && !business) throw new BusinessSearchError("Type a kind of business, or pick one of the other options.");
   if (request.location.mode === "typed" && !location) throw new BusinessSearchError("Type a town or country, or pick one of the other options.");
 
-  const config = await readCaptureConfig();
   const recent = await recentSearches().catch(() => []);
   let why: string | null = null;
 
@@ -188,11 +216,14 @@ export async function resolveSearch(request: BusinessSearchRequest): Promise<Res
     try {
       const answer = await askModel(
         { business: business || undefined, location: location || undefined },
-        config.location || "Accra, Ghana",
+        { continent: request.location.continent ?? null, country: request.location.country ?? null },
         recent,
       );
       if (request.business.mode === "ai" && answer.business) business = answer.business;
-      if (request.location.mode === "ai" && answer.location) location = answer.location;
+      if (request.location.mode === "ai" && answer.location) {
+        if (insideScope(answer.location, request.location)) location = answer.location;
+        else notes.push(`The AI suggested ${answer.location}, which is outside ${describeScope(request.location)}, so a place there was picked at random instead.`);
+      }
       why = answer.why || null;
     } catch (err) {
       notes.push(`The AI could not choose (${(err as Error).message.slice(0, 140)}), so it was picked at random instead.`);
@@ -207,8 +238,7 @@ export async function resolveSearch(request: BusinessSearchRequest): Promise<Res
     if (how.business === "ai") how.business = "random";
   }
   if (!location) {
-    const places = config.location && !LOCATION_IDEAS.includes(config.location) ? [config.location, ...LOCATION_IDEAS] : LOCATION_IDEAS;
-    location = pick(places, usedLocations);
+    location = randomPlace(request.location, usedLocations);
     if (how.location === "ai") how.location = "random";
   }
   return { business, location, how, why, notes };

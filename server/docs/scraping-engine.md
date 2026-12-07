@@ -230,6 +230,14 @@ ways:
   schema) told what DakyXTech sells and which searches have already been run.
 - **Surprise me.** A random pick from a curated list, skipping ones already searched.
 
+For the place, AI and Surprise me take a scope: a continent, a country found by
+searching a list, or anywhere in the world. The list is in `services/worldPlaces.ts`:
+about 130 countries, each with a few large cities. A random pick draws the
+country first and then the city, so a country with many listed cities is not
+favoured. If the AI names a place outside the scope, the choice falls back to
+a random place inside it. Searches always target a city, never a whole country,
+because the free map servers cannot answer a country-wide query.
+
 If the AI cannot answer, the panel says so and the choice falls back to random.
 **Show me the plan** displays the resolved search before anything runs, and
 **Find businesses** runs exactly that plan.
