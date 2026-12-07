@@ -2350,3 +2350,29 @@ page, and the page roles.
   the person; `website.agentRequests.optOut` lists people who asked not to be
   kept. `privacy.html` section 3 and 10 promise exactly this: change them
   together.
+
+## The dock and the hand tool (7 Dec 2026)
+
+- **The floating agent button is gone.** A dock at the bottom centre of the
+  canvas (`.dx-dock`, visual mode only) carries Hand (H), Select (V), the
+  Builder agent and Undo (Shift+click redoes). The chat opens centred above it
+  through `WebsiteAgentChat`'s `anchor` prop, measured from the dock. The agent
+  button keeps `data-tour="agent"` and the name "Builder agent"; the dock's
+  undo is "Undo last change" so it never collides with the top bar's "Undo".
+- **The hand cannot run the page's scripts, and must never.** The editing
+  frame's policy forbids them for the session's sake (`editingPolicy`).
+  `services/website/handTool.ts` instead does what those scripts would for the
+  widgets it recognises (ARIA disclosures/tabs, Bootstrap, Elementor, WP
+  sub-menus, Swiper/Slick/Splide/Owl/Glide/Flickity/Bootstrap carousels, a
+  sideways-scrolling strip) and reports anything else (`hand`, `handled:false`)
+  so the editor offers Preview.
+- **It changes attributes only, and records each one's value before.** Forced
+  visibility and track offsets go in one stylesheet keyed by
+  `data-dw-hand-id`, never inline style. Escape replays the record backwards
+  (`reset`). `words()` calls `restoreIn` so text typed into an element that
+  contains something the hand opened is saved with it closed —
+  `checks/browser/handTool.mjs` holds that, and it is the one way the hand
+  could damage a page. The script is `String.raw` inside the picker's
+  template literal: no backticks or dollar-brace in it.
+- Normal saves don't reload the frame, so what the hand opened stays open for
+  the mouse. Undo, a merge or a structure change reloads the frame and closes it.

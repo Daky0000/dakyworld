@@ -653,12 +653,7 @@ button:disabled { cursor:not-allowed; }
 .dx-guide-help { font-size:12px; color:var(--editor-muted); }
 .dx-guide-help summary { cursor:pointer; color:var(--editor-text); font-weight:600; }
 .dx-guide-help p { margin:6px 0 0; line-height:1.45; }
-.dx-ai { position:absolute; right:18px; bottom:18px; width:46px; height:46px; border-radius:14px; background:var(--editor-accent); color:#fff; display:grid; place-items:center; box-shadow:var(--editor-shadow); z-index:7; }
-.dx-ai:hover { filter:brightness(1.08); }
-.dx-ai svg { color:#fff!important; }
-.dx-ai.dx-ai-off { background:var(--editor-input); box-shadow:none; border:1px dashed var(--editor-line); }
-.dx-ai.dx-ai-off svg { color:var(--editor-muted)!important; }
-.dx-ai-card { position:absolute; right:18px; bottom:74px; width:300px; max-width:calc(100% - 36px); z-index:8; display:grid; gap:10px; padding:14px; border-radius:14px; background:var(--editor-panel); color:var(--editor-text); border:1px solid var(--editor-line); box-shadow:var(--editor-shadow); }
+.dx-ai-card { position:absolute; left:50%; transform:translateX(-50%); bottom:74px; width:300px; max-width:calc(100% - 36px); z-index:8; display:grid; gap:10px; padding:14px; border-radius:14px; background:var(--editor-panel); color:var(--editor-text); border:1px solid var(--editor-line); box-shadow:var(--editor-shadow); }
 .dx-ai-card h3 { font-size:13.5px; font-weight:600; margin:0; }
 
 @media (max-width:1180px) { .dx-hide-md { display:none!important; } .dx-pagename-t { max-width:130px; } }
@@ -685,7 +680,6 @@ button:disabled { cursor:not-allowed; }
   .dx-editor .dx-insp { left:0; right:0; width:auto; top:auto; bottom:62px; height:62%; border-left:0; border-top:1px solid var(--editor-line); }
   .dx-guide { display:none; }
   .dx-editor .editor-canvas { padding:8px 8px 80px; }
-  .dx-ai { bottom:14px; right:14px; }
   .dx-pop { position:fixed; left:8px!important; right:8px!important; top:60px; min-width:0; }
 }
 
@@ -963,6 +957,25 @@ button:disabled { cursor:not-allowed; }
 .dx-send { width:30px; height:30px; border-radius:50%; background:var(--editor-accent,#2f5cf0); color:#fff!important; display:grid; place-items:center; flex:none; }
 .dx-send:disabled { opacity:.4; }
 @media (max-width:640px) { .dx-chat { right:8px; left:8px; width:auto; bottom:70px; } }
+/* The chat opened from the editor's dock sits centred just above it. */
+.dx-chat.at-dock { transform:translateX(-50%); }
+/* The editor's dock: hand, select, agent, undo, floating at the bottom centre
+   of the canvas. Absolute in the canvas, which does not scroll (the page
+   scrolls inside its frame), so it stays put. */
+.dx-dock { position:absolute; left:50%; bottom:18px; transform:translateX(-50%); z-index:7; display:flex; align-items:center; gap:4px; padding:5px; border-radius:16px; background:var(--editor-panel,#fff); color:var(--editor-text,#131a2b); border:1px solid var(--editor-line,#e0e4ee); box-shadow:var(--editor-shadow,0 16px 48px rgba(20,26,44,.14)); }
+.dx-dock-b { width:38px; height:38px; border-radius:11px; display:grid; place-items:center; color:var(--editor-text,#131a2b); transition:background-color .15s ease, color .15s ease; }
+.dx-dock-b:hover:not(:disabled):not(.on) { background:var(--editor-input,#f0f2f8); }
+.dx-dock-b.on { background:var(--editor-accent,#2f5cf0); color:#fff; }
+.dx-dock-b.on svg { color:#fff!important; }
+.dx-dock-b.off { color:var(--editor-muted,#5b6478); }
+/* The agent is a panel, not a tool: open reads quieter than the chosen tool. */
+.dx-dock-b.open { background:var(--editor-input,#f0f2f8); color:var(--editor-accent,#2f5cf0); box-shadow:inset 0 0 0 1px var(--editor-accent,#2f5cf0); }
+.dx-dock-b:disabled { opacity:.4; cursor:not-allowed; }
+.dx-dock-b:focus-visible { outline:2px solid var(--editor-accent,#2f5cf0); outline-offset:2px; }
+.dx-dock-sep { width:1px; height:22px; background:var(--editor-line,#e0e4ee); margin:0 3px; }
+.dx-dock-note { position:absolute; left:50%; bottom:74px; transform:translateX(-50%); z-index:7; width:max-content; max-width:min(460px, calc(100% - 36px)); margin:0; padding:9px 12px; border-radius:12px; background:var(--editor-panel,#fff); color:var(--editor-text,#131a2b); border:1px solid var(--editor-line,#e0e4ee); box-shadow:var(--editor-shadow,0 16px 48px rgba(20,26,44,.14)); font-size:12.5px; line-height:1.45; }
+.dx-dock-note kbd { font:inherit; font-weight:600; padding:0 4px; border-radius:4px; background:var(--editor-input,#f0f2f8); }
+@media (max-width:640px) { .dx-dock { bottom:12px; } .dx-dock-note { bottom:66px; } }
 
 /* ---- Tour ---- */
 .dx-t-block, .dx-t-veil { position:fixed; inset:0; z-index:10000; }

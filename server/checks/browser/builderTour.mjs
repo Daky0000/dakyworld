@@ -55,7 +55,7 @@ try {
   await page.getByRole("button", { name: "Start the tour", exact: true }).click();
   const next = () => page.getByRole("button", { name: "Next", exact: true }).click();
   await step("Pick how you work").waitFor();
-  assert.match(await step("Pick how you work").innerText(), /STEP 1 OF 11/);
+  assert.match(await step("Pick how you work").innerText(), /STEP 1 OF 12/);
   assert.ok(saved.some((patch) => patch.tours?.editor?.status === "started"), "Starting a tour is recorded on the account");
   // A held step stops stray clicks reaching the page.
   assert.equal(await page.locator(".dx-t-block").count(), 1, "A reading step holds the screen still");
@@ -91,6 +91,12 @@ try {
   await page.frameLocator('iframe[title="Page"]').locator("h1").click({ button: "right" });
   await page.getByRole("menu", { name: "Element actions" }).waitFor();
   await step("Search every tool").waitFor();
+  await next();
+  // The dock's hand: a reading step, pointing up at it from the bottom centre.
+  await step("Open menus, tabs and slides").waitFor();
+  const handCard = await step("Open menus, tabs and slides").boundingBox();
+  const handButton = await page.getByRole("button", { name: "Hand", exact: true }).boundingBox();
+  assert.ok(handCard && handButton && handCard.y + handCard.height <= handButton.y, "The hand step sits above the dock");
   await next();
   // The agent step is optional: it is skipped on a plan without the agent.
   await page.getByRole("dialog", { name: /^(Or just ask|Publish when you're ready)$/ }).waitFor();

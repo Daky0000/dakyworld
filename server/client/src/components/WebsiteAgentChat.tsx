@@ -209,6 +209,7 @@ export function WebsiteAgentChat({
   onReloadPreview,
   open,
   onOpenChange,
+  anchor,
 }: {
   pageId: string;
   pageTitle: string;
@@ -257,6 +258,8 @@ export function WebsiteAgentChat({
    */
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  /** Where the host's dock is: the panel opens centred just above it. */
+  anchor?: { left: number; bottom: number } | null;
 }) {
   const [ownOpen, setOwnOpen] = useState(false);
   const docked = open !== undefined;
@@ -895,7 +898,8 @@ export function WebsiteAgentChat({
               void handleFilesSelected(e.dataTransfer.files);
             }
           }}
-          className={`dx-chat${docked ? " docked" : ""}`}
+          className={`dx-chat${docked ? " docked" : ""}${anchor ? " at-dock" : ""}`}
+          style={anchor ? { left: anchor.left, bottom: anchor.bottom, right: "auto" } : undefined}
         >
           {/* Header */}
           <header className="dx-chat-h">

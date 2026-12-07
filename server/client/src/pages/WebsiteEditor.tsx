@@ -59,6 +59,8 @@ import {
   IconRocket,
   IconUsers,
   IconBot,
+  IconHand,
+  IconPointer,
   IconBookOpen,
   IconBrush,
   IconCheck,
@@ -420,6 +422,42 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
   const [showAI, setShowAI] = useState(false);
   /** The Builder Agent's chat, opened from the toolbar rather than a button floating over the page. */
   const [agentOpen, setAgentOpen] = useState(false);
+  /**
+   * The dock's tool. Select chooses a part of the page to edit; the hand uses
+   * the page as a visitor would — opens menus, tabs, accordions, moves
+   * carousels — through the frame's own hand script (`handTool.ts`), since the
+   * page's scripts never run here. What the hand opens stays open after
+   * switching back, so the opened part can be selected and edited.
+   */
+  const [tool, setTool] = useState<"select" | "hand">("select");
+  const toolRef = useRef(tool);
+  toolRef.current = tool;
+  /** What the hand could not do, said for a few seconds rather than a click that silently does nothing. */
+  const [handNote, setHandNote] = useState<null | "intro" | "script" | "link" | "reset">(null);
+  /** The dock, measured so the agent's chat opens just above it. */
+  const [dockEl, setDockEl] = useState<HTMLDivElement | null>(null);
+  const [dockAnchor, setDockAnchor] = useState<{ left: number; bottom: number } | null>(null);
+  useEffect(() => {
+    if (!dockEl) { setDockAnchor(null); return; }
+    const place = () => {
+      if (window.innerWidth <= 640) { setDockAnchor(null); return; }
+      const box = dockEl.getBoundingClientRect();
+      const half = Math.min(190, (window.innerWidth - 36) / 2);
+      const left = Math.max(half + 8, Math.min(box.left + box.width / 2, window.innerWidth - half - 8));
+      setDockAnchor({ left: Math.round(left), bottom: Math.round(window.innerHeight - box.top + 10) });
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(dockEl);
+    if (dockEl.parentElement) observer.observe(dockEl.parentElement);
+    window.addEventListener("resize", place);
+    return () => { observer.disconnect(); window.removeEventListener("resize", place); };
+  }, [dockEl]);
+  useEffect(() => {
+    if (!handNote) return;
+    const timer = window.setTimeout(() => setHandNote(null), handNote === "script" ? 9000 : 6000);
+    return () => window.clearTimeout(timer);
+  }, [handNote]);
   /**
    * The site's own pop-ups (cookie banner, chat bubble…) are hidden in the
    * editing frame unless somebody chose to see them. The frame reports how many
@@ -1009,6 +1047,8 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
         final?: boolean;
         key?: string;
         shiftKey?: boolean;
+        handled?: boolean;
+        reason?: string;
         clientX?: number;
         clientY?: number;
         tag?: string | null;
@@ -1040,6 +1080,12 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
         // frame says what it has marked; the editor decides, by the same rules
         // as its own Delete.
         keyboardDelete.current(data.id ?? null);
+      } else if (data.type === "tool_key") {
+        setTool(data.key === "h" ? "hand" : "select");
+      } else if (data.type === "hand") {
+        setHandNote(data.handled ? null : data.reason === "link" ? "link" : "script");
+      } else if (data.type === "hand_reset") {
+        setHandNote("reset");
       } else if (data.type === "select") {
         setContextMenu(null);
         setPickedId(data.id ?? null);
@@ -1080,6 +1126,8 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
             if (edit.icon !== undefined) writeInFrame("icon", id, JSON.stringify(edit.icon));
           }
           writeInFrame("select", pickedRef.current);
+          // A reloaded frame starts with the mouse; the dock may say otherwise.
+          tell({ type: "tool", tool: toolRef.current });
         }, 0);
       } else if (data.type === "editing") {
         setTypingId(data.id ?? null);
@@ -1110,6 +1158,12 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
   }, [commitHistory, writeInFrame, tell, canEdit, reviewOpen, showVersions, page.data]);
+
+  // The frame is told which tool is out; it keeps the hand's state either way.
+  useEffect(() => {
+    tell({ type: "tool", tool });
+    if (tool === "hand") { setContextMenu(null); tell({ type: "stopEdit" }); }
+  }, [tool, tell]);
 
   /* --------------------------------------------------------- server state */
 
@@ -1420,6 +1474,11 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
       const target = event.target as HTMLElement | null;
       const inField = !!target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA");
       if (event.defaultPrevented || showAI || reviewOpen || confirmOpen || showVersions) return;
+      // H and V, as in most design tools: the hand, and back to selecting.
+      if (!event.ctrlKey && !event.metaKey && !event.altKey && ["h", "H", "v", "V"].includes(event.key) && !inField && !target?.isContentEditable && target?.tagName !== "SELECT" && mode === "visual") {
+        setTool(event.key.toLowerCase() === "h" ? "hand" : "select");
+        return;
+      }
       if ((event.ctrlKey || event.metaKey) && ["s", "Enter"].includes(event.key)) {
         event.preventDefault();
         if (!canEdit || publishPending.current || structurePending.current) return;
@@ -1467,7 +1526,7 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [restore, pick, tell, showAI, reviewOpen, confirmOpen, showVersions, canEdit, access.data, save]);
+  }, [restore, pick, tell, showAI, reviewOpen, confirmOpen, showVersions, canEdit, access.data, save, mode]);
 
   /**
    * The looks again after a publish. They used to be left to fire whatever
@@ -2435,6 +2494,8 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
       doc.addEventListener(
         "contextmenu",
         (event: MouseEvent) => {
+          // The hand leaves the page's own right-click alone.
+          if (toolRef.current === "hand") return;
           const target = event.target as HTMLElement | null;
           const el = target?.closest ? (target.closest("[data-dw-field]") as HTMLElement | null) : null;
           if (el?.hasAttribute("data-dw-editing")) return;
@@ -2520,7 +2581,7 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
           className="h-full min-h-[400px] w-full border border-line bg-white shadow-sm shadow-ink/5"
         />
       </div>
-      {mode === "visual" && picked && (
+      {mode === "visual" && picked && tool === "select" && (
         <WebsiteCanvasOverlay
           stage={canvasRef}
           frame={frame}
@@ -3932,18 +3993,65 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
                 </button>
               </div>
             )}
-            {canEdit && !agentOpen && (
-              <button
-                type="button"
-                className={`dx-ai${agentAvailable ? "" : " dx-ai-off"}`}
-                data-tour="agent"
-                title={agentAvailable ? "Builder agent — describe a change and it makes it" : "Builder agent — not on this website's plan"}
-                aria-label="Builder agent"
-                aria-pressed={agentOpen}
-                onClick={() => (agentAvailable ? setAgentOpen(true) : setAgentOff((open) => !open))}
-              >
-                <IconBot size={21} />
-              </button>
+            {mode === "visual" && !page.data.drawnByScript && (
+              <div ref={setDockEl} className="dx-dock" role="toolbar" aria-label="Editor tools">
+                <button
+                  type="button"
+                  className={`dx-dock-b${tool === "hand" ? " on" : ""}`}
+                  aria-pressed={tool === "hand"}
+                  aria-label="Hand"
+                  data-tour="hand"
+                  title="Hand (H): use the page as a visitor would. Open menus, tabs and slides, then switch back to edit what they show."
+                  onClick={() => { setTool("hand"); setHandNote("intro"); }}
+                >
+                  <IconHand size={18} />
+                </button>
+                <button
+                  type="button"
+                  className={`dx-dock-b${tool === "select" ? " on" : ""}`}
+                  aria-pressed={tool === "select"}
+                  aria-label="Select"
+                  title="Select (V): click a part of the page to edit it"
+                  onClick={() => { setTool("select"); setHandNote(null); }}
+                >
+                  <IconPointer size={18} />
+                </button>
+                {canEdit && (
+                  <>
+                    <span className="dx-dock-sep" aria-hidden="true" />
+                    <button
+                      type="button"
+                      className={`dx-dock-b${agentOpen ? " open" : ""}${agentAvailable ? "" : " off"}`}
+                      data-tour="agent"
+                      title={agentAvailable ? "Builder agent: describe a change and it makes it" : "Builder agent: not on this website's plan"}
+                      aria-label="Builder agent"
+                      aria-pressed={agentOpen}
+                      onClick={() => (agentAvailable ? setAgentOpen((open) => !open) : setAgentOff((open) => !open))}
+                    >
+                      <IconBot size={18} />
+                    </button>
+                    <button
+                      type="button"
+                      className="dx-dock-b"
+                      aria-label="Undo last change"
+                      title="Undo (Ctrl+Z). Shift+click to redo."
+                      disabled={readOnly || save.isPending || (!historyState.canUndo && !historyState.canRedo && !page.data.structure?.canUndo && !page.data.structure?.canRedo)}
+                      onClick={(event) => void restore(event.shiftKey ? 1 : -1)}
+                    >
+                      <IconUndo size={18} />
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+            {mode === "visual" && tool === "hand" && handNote && (
+              <p role="status" className="dx-dock-note">
+                {handNote === "intro" && <>Hand: click menus, tabs, accordions and slider arrows to open them. Press <kbd>V</kbd> to edit what they show, and <kbd>Esc</kbd> to close everything the hand opened.</>}
+                {handNote === "link" && <>Links don&rsquo;t leave the editor. Ctrl+click a link to open that page here.</>}
+                {handNote === "reset" && <>Closed everything the hand opened.</>}
+                {handNote === "script" && <>That part is moved by your website&rsquo;s own code, which doesn&rsquo;t run while editing.{" "}
+                  <button type="button" className="font-semibold underline underline-offset-2" onClick={() => setMode("preview")}>Try it in Preview</button></>}
+              </p>
             )}
             {agentOff && !agentAvailable && (
               <div className="dx-ai-card" role="dialog" aria-label="The Builder agent is not on this plan">
@@ -4557,6 +4665,7 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
           }}
           open={agentOpen}
           onOpenChange={setAgentOpen}
+          anchor={mode === "visual" ? dockAnchor : null}
           onApplyLocalEdits={(values) => {
             const merged = { ...latestEdits.current };
             for (const [id, value] of Object.entries(values)) {

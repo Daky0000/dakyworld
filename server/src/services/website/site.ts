@@ -1,4 +1,5 @@
 import { sourceGeneration } from "./sourceCache.js";
+import { HAND_TOOL_SCRIPT } from "./handTool.js";
 import { interactionCss } from "../../shared/websiteInteraction.js";
 import { websiteAssetFiles } from "../websiteAssets.js";
 import { createHash, randomBytes } from "node:crypto";
@@ -1147,8 +1148,15 @@ function pickerAssets(nonce: string, allowEditing: boolean): string {
      ::selection can be nearly invisible, and an opaque one hides the highlight
      colour that was just applied underneath it. */
   [data-dw-field]::selection, [data-dw-field] *::selection { background: rgba(49,87,255,.28) !important; }
+  /* The hand tool (handTool.ts): the page as a visitor uses it. No selection
+     outlines, hover animations run, and things that can be pressed look it. */
+  html.dw-hand [data-dw-field] { cursor: auto; }
+  html.dw-hand :is(a, button, summary, label, [role="button"], [role="tab"], [aria-controls], [aria-expanded]) { cursor: pointer !important; }
+  html.dw-hand [data-dw-field]:hover { outline: none; }
+  html.dw-hand [data-dw-field]:hover, html.dw-hand [data-dw-field]:hover * { animation-play-state: running !important; }
 </style>
 <script nonce="${nonce}">
+${HAND_TOOL_SCRIPT}
 (function () {
   if (document.documentElement) {
     document.documentElement.classList.add("w-mod-ix3");
@@ -1185,9 +1193,12 @@ function pickerAssets(nonce: string, allowEditing: boolean): string {
   // put on its children, and a data-* attribute survives sanitising on purpose
   // (the homepage figures are data-target). Handing them back would commit the
   // editor's scaffolding into the published page.
-  var OURS = ["data-dw-field", "data-dw-kind", "data-dw-readonly", "data-dw-shown", "data-dw-selected", "data-dw-editing", "data-dw-state-preview"];
+  var OURS = ["data-dw-field", "data-dw-kind", "data-dw-readonly", "data-dw-shown", "data-dw-selected", "data-dw-editing", "data-dw-state-preview", "data-dw-hand-id", "data-dw-open", "data-dw-slide"];
+  // Whatever the hand opened inside this element goes back as it was first.
+  var hand = dwHandTool({ post: post, stopEdit: function () { stopEdit(); } });
   function words(el) {
     var copy = el.cloneNode(true);
+    hand.restoreIn(el, copy);
     var marked = copy.querySelectorAll("[" + OURS.join("],[") + "]");
     for (var i = 0; i < marked.length; i++) {
       for (var j = 0; j < OURS.length; j++) marked[i].removeAttribute(OURS[j]);
@@ -1243,6 +1254,8 @@ function pickerAssets(nonce: string, allowEditing: boolean): string {
         return;
       }
     }
+    // The hand uses the page rather than choosing a part of it.
+    if (hand.active()) { hand.click(event); return; }
     // While typing, a click inside the same element is the caret being placed.
     if (editing && el === editing) return;
     // A player that is already selected keeps its own controls: the first click
@@ -1259,6 +1272,7 @@ function pickerAssets(nonce: string, allowEditing: boolean): string {
   }, true);
 
   document.addEventListener("dblclick", function (event) {
+    if (hand.active()) return;
     var el = event.target && event.target.closest ? event.target.closest("[data-dw-field]") : null;
     if (!el || !typeable(el)) return;
     event.preventDefault();
@@ -1269,6 +1283,7 @@ function pickerAssets(nonce: string, allowEditing: boolean): string {
   }, true);
 
   document.addEventListener("contextmenu", function (event) {
+    if (hand.active()) return;
     var el = event.target && event.target.closest ? event.target.closest("[data-dw-field]") : null;
     if (editing && el === editing) return;
     event.preventDefault();
@@ -1300,6 +1315,18 @@ function pickerAssets(nonce: string, allowEditing: boolean): string {
       return;
     }
     if (!editing) {
+      var typingInPage = document.activeElement && (document.activeElement.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].indexOf(document.activeElement.tagName) !== -1);
+      // H and V switch tools from here too, where the keyboard is after a click.
+      if (!typingInPage && !event.ctrlKey && !event.metaKey && !event.altKey && ["h", "H", "v", "V"].indexOf(event.key) !== -1) {
+        post({ type: "tool_key", key: event.key.toLowerCase() });
+        return;
+      }
+      if (hand.active()) {
+        // Escape puts back everything the hand opened; nothing is deleted by
+        // a key while the hand is out.
+        if (event.key === "Escape" && hand.changed()) { hand.reset(); post({ type: "hand_reset" }); }
+        return;
+      }
       // After a click on the page the keyboard is in here, not in the editor,
       // so Escape has to clear the selection from this side too.
       if (event.key === "Escape" && document.querySelector("[data-dw-selected]")) {
@@ -1452,6 +1479,8 @@ function pickerAssets(nonce: string, allowEditing: boolean): string {
     var data = event.data || {};
     if (event.source !== parent || event.origin !== location.origin || data.source !== "dakyworld-editor") return;
     if (data.type === "reveal") { sweep(); return; }
+    if (data.type === "tool") { hand.setTool(data.tool); return; }
+    if (data.type === "handReset") { hand.reset(); return; }
     if (data.type === "overlays") { hideOverlays = Boolean(data.hide); setOverlaysHidden(hideOverlays); return; }
     if (data.type === "select") {
       stopEdit();

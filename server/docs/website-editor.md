@@ -306,6 +306,12 @@ Browser checks use intercepted API fixtures, not a production account or deploym
 
 The client session protocol and unfilled observation sheet are in [website-usability-test.md](website-usability-test.md). Three actual participants and their availability are still required. No customer usability results are claimed.
 
+## The dock: hand, select, agent, undo (December 2026)
+
+A small toolbar floats at the bottom centre of the canvas in Visual mode. **Select** (V) is the editor as it always was: click a part of the page to edit it. **Hand** (H) uses the page as a visitor would: it opens dropdown menus and sub-menus, switches tabs, opens accordions and moves carousels to the next slide, and hovering shows hover states. Whatever the hand opens stays open after switching back to Select, so the part it revealed (a menu item, the second tab, the next slide) can be selected and edited. Escape, with the hand out, closes everything the hand opened. The **Builder agent** opens its chat just above the dock (it no longer floats in the bottom-right corner), and **Undo** undoes the last change (Shift+click redoes).
+
+The editor never runs a website's own scripts, for security, so the hand imitates the common widgets instead (`services/website/handTool.ts`): accessible menus and tabs, the browser's own fold-out blocks, Bootstrap, Elementor, WordPress menus, and the Swiper, Slick, Splide, Owl, Glide, Flickity and Bootstrap carousels. A control it does not recognise says "That part is moved by your website's own code" and offers Preview, where the real scripts run. What the hand opens is never saved into the page. `checks/browser/handTool.mjs`.
+
 ## Selected text and interaction styles
 
 Text, heading, link and button editors preserve highlighted ranges when using formatting controls. Text colour, highlight, bold, italic and underline apply only to the selected words, including selections crossing existing emphasis. Metadata remains plain text. Read-only editors cannot modify content. Whole-element colour controls route to an active text selection when one exists.
