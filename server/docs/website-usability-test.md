@@ -18,8 +18,9 @@ Do not demonstrate the editor first. Let the built-in first-edit guide appear. O
 2. **Replace an image.** Ask them to choose the supplied image, add a description and keep the subject visible in a square crop. Have them check the phone preview. Target: three minutes without help.
 3. **Apply an approved brand style.** Ask them to apply the provided button style to a selected button. For a manager, also review the affected pages in Settings and save the reviewed changes as drafts. Observe whether scope and pending publication are understood.
 4. **Change a shared footer.** Ask them to change the footer text on both pages. Before they apply the edit, ask which pages they expect to change. Observe whether they find the shared review and distinguish a shared change from a page-only edit.
-5. **Review and publish to staging.** Ask them to check their changes and publish. Observe whether they wait for live verification, use the live-site link and inspect the result. Target: two minutes of interaction, excluding deployment time.
+5. **Review and publish to staging.** Ask them to check their changes and publish. Observe whether they read the list of changes in the publish dialog, whether they use "Full review…", whether they wait for live verification, use the live-site link and inspect the result. Target: two minutes of interaction, excluding deployment time.
 6. **Recover a mistake.** Ask them to undo an edit and locate the previous published version. Do not require an unplanned rollback.
+7. **Ask to publish (a participant without publish rights).** Ask them to make a change and get it published by a colleague. Observe whether they find "Ask to publish", whether they know what happens next, and how the publisher finds and answers the request.
 
 After each task ask: "How easy or difficult was that, from 1 (very difficult) to 7 (very easy)?" At the end ask: "What would stop you using this without help?"
 
@@ -37,6 +38,7 @@ Participant code: ______  Date: ______  Role: ______  Browser/device: ______
 | Shared footer | | | | | |
 | Publish and verify | | | | | |
 | Recover a mistake | | | | | |
+| Ask to publish | | | | | |
 
 ## Decisions after all three sessions
 
