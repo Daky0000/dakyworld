@@ -25,6 +25,7 @@ const Team = lazy(() => import("./pages/Team").then((module) => ({ default: modu
 const Agents = lazy(() => import("./pages/Agents").then((module) => ({ default: module.Agents })));
 const Tools = lazy(() => import("./pages/Tools").then((module) => ({ default: module.Tools })));
 const Costs = lazy(() => import("./pages/Costs").then((module) => ({ default: module.Costs })));
+const AgentRequests = lazy(() => import("./pages/AgentRequests").then((module) => ({ default: module.AgentRequests })));
 const Approvals = lazy(() => import("./pages/Approvals").then((module) => ({ default: module.Approvals })));
 const Rehearsals = lazy(() => import("./pages/Rehearsals").then((module) => ({ default: module.Rehearsals })));
 const ClientDetail = lazy(() => import("./pages/ClientDetail").then((module) => ({ default: module.ClientDetail })));
@@ -195,6 +196,7 @@ export default function App() {
         <Route path="/agents" element={<Guard needs="agents.view"><Agents /></Guard>} />
         <Route path="/agents/tools" element={<Guard needs="agents.tools"><Tools /></Guard>} />
         <Route path="/costs" element={<Guard needs="agents.costs"><Costs /></Guard>} />
+        <Route path="/agent-requests" element={<Guard needs="agents.requests"><AgentRequests /></Guard>} />
         <Route path="/approvals" element={<Guard needs="agents.approvals.view"><Approvals /></Guard>} />
         <Route path="/rehearsals" element={<Guard needs="agents.rehearsals.view"><Rehearsals /></Guard>} />
         <Route path="/rehearsals/:id" element={<Guard needs="agents.rehearsals.view"><Rehearsals /></Guard>} />

@@ -774,6 +774,10 @@ export const SETTING = {
    * runs first silences the other for the week.
    */
   GAP_NOTICE_SENT: "agents.gapNotice.sentWeek",
+  /** When the last Website Builder agent request digest went out, as an ISO week (`services/agentRequestLog.ts`). */
+  AGENT_REQUEST_DIGEST_SENT: "website.agentRequests.digestWeek",
+  /** People who asked not to have their agent requests kept: a JSON array of user ids. The privacy notice promises this. */
+  AGENT_REQUEST_OPT_OUT: "website.agentRequests.optOut",
 
   /**
    * What happens when the Agent Creator proposes a new agent: `ASK` or `AUTO`.

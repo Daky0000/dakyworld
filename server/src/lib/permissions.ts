@@ -212,6 +212,7 @@ export const PERMISSION_MODULES: PermissionModule[] = [
       { key: "agents.rehearsals.run", label: "Run a rehearsal", description: "Point the whole workforce at one website and watch it.", spends: true },
       { key: "agents.costs", label: "See costs", description: "What the workforce spends, by model, job and agent." },
       { key: "agents.budgets", label: "Set budgets", description: "Change the spend ceilings that stop the workforce." },
+      { key: "agents.requests", label: "See website agent requests", description: "What customers ask the Website Builder agent, in their own words. Customer messages: grant sparingly." },
     ],
   },
   {

@@ -61,6 +61,7 @@ import { expandGroupChanges, mentionedPages, pageFacts, pageList, pageOutline, s
 import { commandTarget, fontIsSiteWide, parseExactCommand, type ExactCommand } from "./websiteAgentCommands.js";
 import { MOTION_EFFECTS, MOTION_TRIGGERS, describeMotion, motionPatch, type MotionEffect, type MotionTrigger } from "./websiteAgentMotion.js";
 import { createWebsiteEscalation } from "./websiteEscalationService.js";
+import { recordAgentRequest, recordAgentRequestOutcome } from "./agentRequestLog.js";
 
 // ============================================================================
 // Schemas & Types
@@ -274,6 +275,8 @@ export type SiteAgentPlan = {
   options?: string[];
   /** Up to three next requests, written as the person would send them. */
   suggestions?: string[];
+  /** The Agent requests row this plan was recorded as; the browser reports the outcome against it. */
+  requestId?: string;
   /** A review's findings, most important first; its fixes are the plan's changes. */
   findings?: Array<{ title: string; detail: string; severity: "high" | "medium" | "low"; fieldId: string | null }>;
 };
@@ -3270,6 +3273,21 @@ const escalateDeveloperSchema = z.object({
  */
 export async function executeBuilderPlan(site: Site, input: unknown, userId: string | null | undefined): Promise<SiteAgentPlan> {
   const body = siteAgentCommandSchema.parse(input);
+  // Every request is kept for the owner's Agent requests screen
+  // (`agentRequestLog.ts`), the failures included. Best-effort: recording
+  // never stands between the person and their plan.
+  const started = Date.now();
+  try {
+    const plan = await planBuilderRequest(site, body, userId);
+    const requestId = await recordAgentRequest({ siteId: site.id, userId, body, plan, durationMs: Date.now() - started });
+    return requestId ? { ...plan, requestId } : plan;
+  } catch (err) {
+    await recordAgentRequest({ siteId: site.id, userId, body, error: err, durationMs: Date.now() - started });
+    throw err;
+  }
+}
+
+async function planBuilderRequest(site: Site, body: z.infer<typeof siteAgentCommandSchema>, userId: string | null | undefined): Promise<SiteAgentPlan> {
       const pages = await prisma.sitePage.findMany({
         where: { siteId: site.id },
         orderBy: [{ sortOrder: "asc" }, { path: "asc" }],
@@ -3453,6 +3471,19 @@ export function registerWebsiteBuilderAgent(
       const plan = await executeBuilderPlan(site, body, req.dbUser?.id);
       plan.credits = await chargeAiRequest(req, site.id, "Builder agent", plan);
       res.json(plan);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // What the person did with a plan: kept it, or keeping it failed. The chat
+  // applies most plans itself, so the apply route alone would miss them.
+  router.post("/sites/:siteId/agent/requests/:requestId/outcome", async (req: Request, res: Response, next) => {
+    try {
+      const body = z.object({ outcome: z.enum(["applied", "failed"]), changes: z.number().int().min(0).max(100_000).optional() }).strict().parse(req.body ?? {});
+      const site = await access.loadSite(req, req.params.siteId);
+      const recorded = await recordAgentRequestOutcome({ id: req.params.requestId, siteId: site.id, outcome: body.outcome, changes: body.changes });
+      res.json({ recorded });
     } catch (err) {
       next(err);
     }

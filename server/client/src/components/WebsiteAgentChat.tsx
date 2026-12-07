@@ -474,9 +474,21 @@ export function WebsiteAgentChat({
     }
   }
 
+  // Tells the owner's Agent requests screen whether a plan was kept. Never
+  // waited on and never shown: a failed report changes nothing for the person.
+  function reportPlanOutcome(plan: SiteAgentPlan, outcome: "applied" | "failed") {
+    if (!plan.requestId) return;
+    const changes = plan.pages.reduce((sum, p) => sum + p.changes.length, 0) + (plan.structuralActions?.length ?? 0);
+    void api.post(`/website/sites/${siteId}/agent/requests/${encodeURIComponent(plan.requestId)}/outcome`, { outcome, changes }).catch(() => undefined);
+  }
+
   async function executePlan(messageId: string, plan: SiteAgentPlan, isAuto = false) {
     if (!canEdit) return;
+    const kept = await runPlan(messageId, plan, isAuto);
+    reportPlanOutcome(plan, kept === false ? "failed" : "applied");
+  }
 
+  async function runPlan(messageId: string, plan: SiteAgentPlan, isAuto: boolean): Promise<boolean | void> {
     try {
       // 1. Handle editor commands (undo / redo / discard)
       if (plan.editorCommand === "undo") {
@@ -662,6 +674,7 @@ export function WebsiteAgentChat({
             : msg,
         ),
       );
+      return false;
     }
   }
 

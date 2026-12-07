@@ -3836,6 +3836,8 @@ export type SiteAgentPermissionMode = "smart" | "full" | "ask";
 
 export type SiteAgentPlan = {
   explanation: string;
+  /** The server's record of this request; the chat reports what happened to the plan against it. */
+  requestId?: string;
   actionKind: "font" | "color" | "content" | "instruction" | "structure" | "command" | "attachment" | "escalation" | "escalation_offer" | "clarify" | "review";
   summary: {
     totalPages: number;

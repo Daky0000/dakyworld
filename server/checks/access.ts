@@ -69,6 +69,7 @@ import "../src/routes/imports.js";
 import "../src/routes/mcp.js";
 import "../src/routes/tools.js";
 import "../src/routes/costs.js";
+import "../src/routes/agentRequests.js";
 import "../src/routes/approvals.js";
 import "../src/routes/rehearsals.js";
 import "../src/routes/context.js";

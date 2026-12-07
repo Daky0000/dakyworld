@@ -175,6 +175,7 @@ model User {
   clientMemberships   ClientMember[]
   productGrants       ProductGrant[]
   oauthCodes          OAuthCode[]
+  agentRequests     AgentRequestLog[]
 }
 
 /// A logged-in browser session. Only the SHA-256 of the session token is
@@ -4588,6 +4589,7 @@ model Site {
   sharedElements     SharedElement[]
   publishJobs        PublishJob[]
   escalations        WebsiteEscalation[]
+  agentRequests      AgentRequestLog[]
   reviewLinks        ReviewLink[]
   scheduledPublishes ScheduledPublish[]
   formSubmissions    FormSubmission[]
@@ -5597,4 +5599,56 @@ model MailDelivery {
 
   @@index([createdAt])
   @@index([status, createdAt])
+}
+
+/// One request somebody made to the Website Builder agent, kept so the owner
+/// can see what customers actually ask for and which requests a rule could
+/// answer without a model (`services/agentRequestLog.ts`). Only the request,
+/// not the conversation around it, and deleted after 180 days by the
+/// scheduler's housekeeping; deleted with the site or the person.
+model AgentRequestLog {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+
+  site   Site    @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  siteId String
+  user   User?   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId String?
+  pageId String?
+  selectedFieldId String?
+
+  /// `instruction`, or one of the direct actions (`replace_font`, `replace_color`, `replace_content`).
+  action      String
+  /// What was asked, capped at 4,000 characters.
+  prompt      String
+  attachments Int    @default(0)
+
+  /// `rule` (answered with no model), `model`, or `failed`.
+  route      String
+  actionKind String?
+  model      String?
+  provider   String?
+  level      String?
+  costUsd    Float?
+  credits    Int?
+  durationMs Int
+
+  proposedChanges   Int     @default(0)
+  affectedPages     Int     @default(0)
+  structuralActions Int     @default(0)
+  findings          Int     @default(0)
+  /// A model answer a rule could have given, by pattern (`find-replace`, `same-style-on-many:color`…). Null when not.
+  candidate   String?
+  explanation String?
+  error       String?
+
+  /// `applied` or `failed` once the person acted on the plan; null while it was only proposed.
+  outcome         String?
+  outcomeAt       DateTime?
+  appliedChanges  Int?
+
+  @@index([createdAt])
+  @@index([siteId, createdAt])
+  @@index([candidate, createdAt])
+  @@index([userId])
 }

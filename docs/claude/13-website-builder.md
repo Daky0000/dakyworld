@@ -2329,3 +2329,24 @@ page, and the page roles.
 - Ui-state checklist effects must sit above the editor's `if (!page.data) return
   null` or the hooks order breaks.
 - Detail: `server/docs/website-editor.md` § "Before a publish, and who may press it".
+
+## Agent requests: what people ask the Builder agent (7 Dec 2026)
+
+- Every `executeBuilderPlan` call writes one `AgentRequestLog` row
+  (`services/agentRequestLog.ts`), failures included, covering both the direct
+  route and the queued `BUILDER_PLAN` job. Recording is best-effort and must
+  never throw into the agent. The plan carries `requestId`; the chat reports
+  `applied`/`failed` to `POST /sites/:id/agent/requests/:rid/outcome`, because
+  the chat saves the open page itself and the apply route alone would miss
+  most kept plans.
+- `candidate` tags a **model** answer that was one mechanical change (the same
+  value on several elements, one find-and-replace, one structural action, an
+  editor command). Writing new words, reviews, questions back and whole-page
+  rewrites are never candidates; `checks/agentRequestLog.ts` holds both halves.
+- The owner screen is `/agent-requests` (`routes/agentRequests.ts`), gated on
+  `agents.requests`, which no preset role carries. Weekly digest on the
+  scheduler's daily tick (Slack, else email to the Owners), its own ISO-week
+  marker. Rows go after 180 days (housekeeping) and by cascade with the site or
+  the person; `website.agentRequests.optOut` lists people who asked not to be
+  kept. `privacy.html` section 3 and 10 promise exactly this: change them
+  together.

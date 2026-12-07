@@ -1,4 +1,5 @@
 import { logEngineHealth } from "./scraping/pythonEngine.js";
+import { postAgentRequestDigest, pruneAgentRequests } from "./agentRequestLog.js";
 import { placesApiKey } from "./scraping/engineConfig.js";
 import { pruneRateBuckets } from "../lib/rateLimitStore.js";
 import { singleFlight } from "../lib/concurrency.js";
@@ -250,6 +251,11 @@ async function housekeepingTick(now: Date) {
   const prunedDeliveries = await pruneDeliveries(30);
   if (prunedDeliveries) console.log(`[scheduler] pruned ${prunedDeliveries} delivered Slack message(s)`);
 
+  // What people asked the Website Builder agent, past the 180 days the
+  // privacy notice promises.
+  const prunedRequests = await pruneAgentRequests(now).catch((err) => { console.error("[scheduler] agent request prune failed:", err); return 0; });
+  if (prunedRequests) console.log(`[scheduler] deleted ${prunedRequests} agent request(s) older than 180 days`);
+
   const dropped = await purgeExpiredSessions();
   if (dropped) console.log(`[scheduler] cleared ${dropped} expired session(s)`);
 
@@ -429,6 +435,11 @@ async function housekeepingTick(now: Date) {
     if (notice.posted) console.log(`[scheduler] posted the skill-gap notice — ${notice.count} craft(s) waiting on a decision`);
     else if (notice.count > 0) console.log(`[scheduler] ${notice.count} skill gap(s) waiting on a decision, and no Slack to say so on`);
   }
+
+  // What people asked the Website Builder agent this week, and how much of
+  // it a rule could have answered. Its own marker, set inside, as above.
+  const requests = await postAgentRequestDigest(week, now).catch((err) => { console.error("[scheduler] agent request digest failed:", err); return { sent: false, total: 0 }; });
+  if (requests.sent) console.log(`[scheduler] sent the agent request digest — ${requests.total} request(s) this week`);
 }
 
 /** `2026-W35`. Stable across a restart, unlike "is it Monday". */

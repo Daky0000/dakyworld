@@ -97,6 +97,7 @@ const navGroups: NavGroup[] = [
       { to: "/rehearsals", label: "Rehearsal Room", needs: "agents.rehearsals.view" },
       { to: "/agents/tools", label: "Agent Tools", needs: "agents.tools" },
       { to: "/costs", label: "Model costs", needs: "agents.costs" },
+      { to: "/agent-requests", label: "Agent requests", needs: "agents.requests" },
     ],
   },
   {

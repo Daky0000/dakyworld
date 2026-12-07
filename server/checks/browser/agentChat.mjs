@@ -38,7 +38,7 @@ async function session({ applyDelayMs, otherPage = false }) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  const server = { revision: 0, value: "Welcome home", drafts: [], applies: [] };
+  const server = { revision: 0, value: "Welcome home", drafts: [], applies: [], outcomes: [] };
   const document = () => ({
     site: { id: "demo", name: "Demo website", publicUrl: "https://example.com", repo: "demo/site" }, links: [], readFrom: "imported file",
     page: { id: "one", title: "Home", path: "/", filePath: "index.html", status: "LIVE", url: "https://example.com", lastPublishedAt: null },
@@ -52,7 +52,7 @@ async function session({ applyDelayMs, otherPage = false }) {
     explanation: otherPage ? 'Updated "Main heading" on Home and About.' : 'Updated "Main heading" text to "Hello there" on Home.', actionKind: "instruction",
     summary: { totalPages: 2, affectedPages: otherPage ? 2 : 1, totalChanges: otherPage ? 2 : 1 },
     pages: otherPage ? [pagePlan("one", "Home", 0), pagePlan("two", "About", 7)] : [pagePlan("one", "Home", 0)],
-    requiresApproval: otherPage, approvalReasons: otherPage ? ["Modifies 2 pages across the entire website (2 total changes)."] : [], riskLevel: otherPage ? "medium" : "low",
+    requestId: "req-1", requiresApproval: otherPage, approvalReasons: otherPage ? ["Modifies 2 pages across the entire website (2 total changes)."] : [], riskLevel: otherPage ? "medium" : "low",
   };
 
   await page.route("**/api/**", async (route) => {
@@ -65,6 +65,7 @@ async function session({ applyDelayMs, otherPage = false }) {
     if (url.pathname.endsWith("/design")) return route.fulfill({ json: { options: { colours: [], fonts: [], presets: [], aiEnabled: true } } });
     if (url.pathname.includes("/preview")) return route.fulfill({ contentType: "text/html", body: PREVIEW });
     if (url.pathname.endsWith("/agent/plan")) return route.fulfill({ json: plan });
+    if (url.pathname.endsWith("/agent/requests/req-1/outcome")) { server.outcomes.push(request.postDataJSON()); return route.fulfill({ json: { recorded: true } }); }
     if (url.pathname.endsWith("/agent/apply")) {
       const body = request.postDataJSON();
       const readAt = server.revision;
@@ -118,6 +119,7 @@ try {
     check("and the change is saved", run.server.value === "Hello there" && run.server.revision === 1, `${run.server.value} @ ${run.server.revision}`);
     check("the chat says it was applied, not that nothing changed", /applied to drafts/i.test(run.chat) && !/Nothing was changed/i.test(run.chat), run.chat.slice(-300));
     check("no page errors", run.errors.length === 0, run.errors.join(" | "));
+    check("the owner's log is told the plan was kept, once", JSON.stringify(run.server.outcomes) === '[{"outcome":"applied","changes":1}]', JSON.stringify(run.server.outcomes));
   }
 
   console.log("\nTwo pages: the open one and another");
@@ -128,6 +130,7 @@ try {
   check("the open page is saved once through the editor", JSON.stringify(both.server.drafts) === "[0]", JSON.stringify(both.server.drafts));
   check("no conflict dialog", both.dialogs.length === 0, both.dialogs.join(" | "));
   check("the chat says it was applied", /applied to drafts/i.test(both.chat), both.chat.slice(-300));
+  check("and the log is told it was kept, with both changes", JSON.stringify(both.server.outcomes) === '[{"outcome":"applied","changes":2}]', JSON.stringify(both.server.outcomes));
 } catch (error) {
   console.error(`FAIL  ${error.message}`);
   process.exit(1);
