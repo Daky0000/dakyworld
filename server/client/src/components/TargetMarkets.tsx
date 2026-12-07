@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
+import { TargetListModal } from "./TargetListModal";
 import { api } from "../lib/api";
 import { Badge, Button, Card, Toggle } from "./ui";
 
@@ -76,6 +76,7 @@ function MarketCard({
   last,
   onRun,
   onDaily,
+  onOpenList,
   pending,
 }: {
   market: Market;
@@ -87,6 +88,7 @@ function MarketCard({
   last: HistoryEntry | undefined;
   onRun: (country: string) => void;
   onDaily: (on: boolean) => void;
+  onOpenList: (country: string, listId: string) => void;
   pending: boolean;
 }) {
   const [country, setCountry] = useState("next");
@@ -116,9 +118,15 @@ function MarketCard({
           );
           const cls = "rounded-full border border-line px-2.5 py-1 text-[11px] font-medium text-ink";
           return info?.listId ? (
-            <Link key={c} to={`/leads?groupId=${info.listId}`} title={`Open the ${c} list`} className={`${cls} hover:border-ink/40`}>
+            <button
+              key={c}
+              type="button"
+              onClick={() => onOpenList(c, info.listId!)}
+              title={`Show the ${c} leads`}
+              className={`${cls} hover:border-ink/40 hover:bg-sunken`}
+            >
               {label}
-            </Link>
+            </button>
           ) : (
             <span key={c} title={`No leads from ${c} yet`} className={`${cls} text-muted`}>
               {label}
@@ -174,6 +182,7 @@ function MarketCard({
 export function TargetMarkets() {
   const qc = useQueryClient();
   const [message, setMessage] = useState<string | null>(null);
+  const [openList, setOpenList] = useState<{ id: string; title: string; subtitle: string } | null>(null);
 
   const { data, error } = useQuery({
     queryKey: ["target-markets"],
@@ -292,6 +301,7 @@ export function TargetMarkets() {
             running={data.running.some((r) => r.name.startsWith(`Target markets · ${market.label} · `))}
             last={data.history.find((h) => h.market === market.key)}
             pending={run.isPending}
+            onOpenList={(country, listId) => setOpenList({ id: listId, title: `${market.label} · ${country}`, subtitle: "Target markets" })}
             onRun={(country) => run.mutate({ market: market.key, country })}
             onDaily={(on) =>
               save.mutate({ daily: on ? [...settings.daily, market.key] : settings.daily.filter((k) => k !== market.key) })
@@ -375,6 +385,7 @@ export function TargetMarkets() {
         Listings from Google Places when a key is saved in Settings, otherwise OpenStreetMap (© OpenStreetMap contributors). Searches
         run a few at a time, up to the "runs at once" limit in Settings → Lead capture.
       </p>
+      <TargetListModal list={openList} onClose={() => setOpenList(null)} />
     </Card>
   );
 }
