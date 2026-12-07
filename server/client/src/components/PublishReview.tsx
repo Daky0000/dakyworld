@@ -273,8 +273,8 @@ export function PublishReview({
                 <span
                   className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
                     guard.safeToPublish
-                      ? "bg-emerald-100 text-emerald-800"
-                      : "bg-red-100 text-red-800"
+                      ? "bg-positive-surface text-positive-text"
+                      : "bg-danger-surface text-danger-text"
                   }`}
                 >
                   <IconShieldCheck size={13} />
@@ -294,7 +294,7 @@ export function PublishReview({
               className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-sunken/50 px-2.5 py-1.5 text-xs font-semibold text-ink transition hover:bg-sunken"
               title="Copy internal draft preview link"
             >
-              {copiedLink ? <IconCheck size={13} className="text-emerald-600" /> : <IconCopy size={13} />}
+              {copiedLink ? <IconCheck size={13} className="text-positive" /> : <IconCopy size={13} />}
               <span>{copiedLink ? "Link Copied" : "Draft Link"}</span>
             </button>
 
@@ -372,14 +372,14 @@ export function PublishReview({
 
         {/* Schedule / Alert Notification */}
         {scheduleSuccess && (
-          <div className="border-b border-emerald-200 bg-emerald-50 px-5 py-2.5 text-xs font-medium text-emerald-800">
+          <div className="border-b border-positive-line bg-positive-surface px-5 py-2.5 text-xs font-medium text-positive-text">
             ✓ {scheduleSuccess}
           </div>
         )}
 
         {/* Body Content */}
         <div className="min-h-0 flex-1 overflow-y-auto p-5">
-          {review.isFetching && <p className="text-sm text-muted">Running 17 pre-flight safety checks…</p>}
+          {review.isFetching && <p className="text-sm text-muted" role="status">Running the pre-flight safety checks…</p>}
           {review.error && (
             <p role="alert" className="text-sm text-danger-text">
               {(review.error as Error).message}
@@ -399,16 +399,16 @@ export function PublishReview({
               <div
                 className={`rounded-2xl border p-4.5 transition ${
                   guard.safeToPublish
-                    ? "border-emerald-200 bg-gradient-to-br from-emerald-50/70 to-white"
-                    : "border-red-200 bg-gradient-to-br from-red-50/70 to-white"
+                    ? "border-positive-line bg-gradient-to-br from-positive-surface/70 to-white"
+                    : "border-danger-line bg-gradient-to-br from-danger-surface/70 to-white"
                 }`}
               >
                 <div className="flex items-start gap-3.5">
                   <div
                     className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl font-bold ${
                       guard.safeToPublish
-                        ? "bg-emerald-600 text-white shadow-xs"
-                        : "bg-red-600 text-white shadow-xs"
+                        ? "bg-positive text-white shadow-xs"
+                        : "bg-danger text-white shadow-xs"
                     }`}
                   >
                     {guard.safeToPublish ? <IconCheck size={20} /> : <IconAlertTriangle size={20} />}
@@ -422,21 +422,21 @@ export function PublishReview({
                         {guard.passedCount} of {guard.totalChecks} pre-flight safety checks passed.
                       </p>
                       {guard.blockers.length > 0 && (
-                        <div className="mt-2 rounded-lg bg-red-100/80 p-2.5 text-red-900 font-medium">
+                        <div className="mt-2 rounded-lg bg-danger-surface/80 p-2.5 text-danger-text font-medium">
                           {guard.blockers.map((b, i) => (
                             <p key={i}>• {b}</p>
                           ))}
                         </div>
                       )}
                       {guard.warnings.length > 0 && (
-                        <div className="mt-1 text-amber-800">
+                        <div className="mt-1 text-warn-text">
                           {guard.warnings.map((w, i) => (
                             <p key={i}>⚠️ {w}</p>
                           ))}
                         </div>
                       )}
                       {guard.safeToPublish && guard.warnings.length === 0 && (
-                        <p className="text-emerald-700">
+                        <p className="text-positive-text">
                           No broken links · No mobile overflow · Proper contrast & alt text verified.
                         </p>
                       )}
@@ -445,7 +445,7 @@ export function PublishReview({
                 </div>
               </div>
 
-              {/* 17 Checks Breakdown */}
+              {/* Checks breakdown */}
               <div className="rounded-xl border border-line bg-white">
                 <div className="flex items-center justify-between border-b border-line px-4 py-2.5 bg-sunken/40">
                   <span className="text-xs font-bold uppercase tracking-wider text-muted">
@@ -465,10 +465,10 @@ export function PublishReview({
                             <span
                               className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
                                 isPassed
-                                  ? "bg-emerald-100 text-emerald-700"
+                                  ? "bg-positive-surface text-positive-text"
                                   : isWarning
-                                    ? "bg-amber-100 text-amber-800"
-                                    : "bg-red-100 text-red-700"
+                                    ? "bg-warn-surface text-warn-text"
+                                    : "bg-danger-surface text-danger-text"
                               }`}
                             >
                               {check.status}
@@ -481,11 +481,11 @@ export function PublishReview({
                         </div>
                         <div className="shrink-0 pt-0.5">
                           {isPassed ? (
-                            <IconCheck size={14} className="text-emerald-600" />
+                            <IconCheck size={14} className="text-positive" />
                           ) : isWarning ? (
-                            <IconAlertTriangle size={14} className="text-amber-600" />
+                            <IconAlertTriangle size={14} className="text-warn" />
                           ) : (
-                            <span className="text-red-600 font-bold">✕</span>
+                            <span className="text-danger font-bold">✕</span>
                           )}
                         </div>
                       </div>
@@ -568,8 +568,8 @@ export function PublishReview({
                   <span
                     className={`font-mono font-semibold ${
                       activeRegression && activeRegression.shiftPercent > 10
-                        ? "text-amber-700"
-                        : "text-emerald-700"
+                        ? "text-warn-text"
+                        : "text-positive-text"
                     }`}
                   >
                     {activeRegression?.shiftPercent.toFixed(1)}%
@@ -608,7 +608,7 @@ export function PublishReview({
                           </div>
                           <span
                             className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-                              s.isExpected ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"
+                              s.isExpected ? "bg-positive-surface text-positive-text" : "bg-warn-surface text-warn-text"
                             }`}
                           >
                             {s.isExpected ? "Expected Content Change" : "Layout Shift"}
@@ -770,7 +770,7 @@ export function PublishReview({
                     </p>
                   </div>
                   {data.prepublishReport.recoverySnapshotAvailable && (
-                    <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">
+                    <span className="rounded-full bg-positive-surface px-2.5 py-0.5 text-xs font-semibold text-positive-text">
                       Version #{data.prepublishReport.latestVersionNumber} Snapshot Preserved
                     </span>
                   )}
@@ -834,9 +834,9 @@ export function PublishReview({
                           <span
                             className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
                               risk.severity === "blocker"
-                                ? "bg-red-100 text-red-700"
+                                ? "bg-danger-surface text-danger-text"
                                 : risk.severity === "warning"
-                                ? "bg-amber-100 text-amber-800"
+                                ? "bg-warn-surface text-warn-text"
                                 : "bg-blue/10 text-blue"
                             }`}
                           >
@@ -844,7 +844,7 @@ export function PublishReview({
                           </span>
                           <span className="font-semibold text-ink">{risk.title}</span>
                           {risk.acknowledged && (
-                            <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800">
+                            <span className="rounded bg-positive-surface px-1.5 py-0.5 text-[10px] font-semibold text-positive-text">
                               Acknowledged
                             </span>
                           )}
@@ -858,17 +858,17 @@ export function PublishReview({
 
               {/* Missing Assets */}
               {data.prepublishReport.missingAssets.length > 0 && (
-                <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-4 text-xs">
-                  <h4 className="font-semibold text-amber-950">
+                <div className="rounded-xl border border-warn-line bg-warn-surface/50 p-4 text-xs">
+                  <h4 className="font-semibold text-warn-text">
                     Missing Asset References ({data.prepublishReport.missingAssets.length})
                   </h4>
-                  <div className="mt-2 space-y-1.5 font-mono text-[11px] text-amber-900">
+                  <div className="mt-2 space-y-1.5 font-mono text-[11px] text-warn-text">
                     {data.prepublishReport.missingAssets.map((asset, i) => (
                       <div key={i} className="flex items-center justify-between">
                         <span>
                           &lt;{asset.tag}&gt; {asset.url}
                         </span>
-                        <span className="text-amber-700">{asset.reason}</span>
+                        <span className="text-warn-text">{asset.reason}</span>
                       </div>
                     ))}
                   </div>
@@ -910,12 +910,14 @@ export function PublishReview({
               <span className="font-semibold text-danger-text">
                 ⚠️ Blocked by Safe Publish Guard: Fix {guard?.blockersCount} issue{guard?.blockersCount === 1 ? "" : "s"} before publishing.
               </span>
-            ) : guard?.warningsCount ? (
-              <span className="text-amber-800">
-                17 checks passed with {guard.warningsCount} advisory warning{guard.warningsCount === 1 ? "" : "s"}.
+            ) : !guard ? (
+              <span>{review.isFetching ? "Checks are running…" : "No checks have run yet."}</span>
+            ) : guard.warningsCount ? (
+              <span className="text-warn-text">
+                {guard.passedCount} of {guard.totalChecks} checks passed, with {guard.warningsCount} advisory warning{guard.warningsCount === 1 ? "" : "s"}.
               </span>
             ) : (
-              <span className="text-emerald-700">All 17 pre-flight safety checks passed cleanly.</span>
+              <span className="text-positive-text">All {guard.totalChecks} pre-flight checks passed.</span>
             )}
           </div>
 

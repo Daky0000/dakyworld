@@ -60,6 +60,17 @@ export function publishNote(status: PublishJobStatus | undefined): Note {
   if (status && FAILED.has(status.state)) {
     return { key: "failed", text: status.hostMessage ? `${status.label}. Your host said: ${status.hostMessage}` : status.label, tone: "wait", stay: true, link: true };
   }
+  // Each of these used to fall through to "Changes sent", which told somebody
+  // whose change never reached their website that it was on its way.
+  if (status?.state === "CONFLICT") {
+    return { key: "conflict", text: "Not published: the page changed while it was being sent. Your draft is kept. Reload the editor, check the page and publish again.", tone: "wait", stay: true };
+  }
+  if (status?.state === "COMMIT_FAILED") {
+    return { key: "commit-failed", text: "Not published: the change did not reach your website. Your draft is kept, so you can publish again.", tone: "wait", stay: true };
+  }
+  if (status?.state === "RECONCILIATION_REQUIRED") {
+    return { key: "reconcile", text: "We could not confirm whether this publish reached your website. Please do not publish again yet: ask DakyXTech support to check it first.", tone: "wait", stay: true };
+  }
   const usual = status?.typicalSeconds ? `usually live in about ${tookFor(status.typicalSeconds)}` : "your site rebuilds in a few minutes";
   return { key: "sent", text: `Changes sent. ${usual[0]!.toUpperCase()}${usual.slice(1)}.`, tone: "done", link: true };
 }
@@ -106,7 +117,10 @@ export function PublishFollow({ siteId, jobId, liveUrl, canManage = false }: { s
     if (offer) updateUiState({ tours: { [INSTANT_OFFER]: { status: "done", at: new Date().toISOString() } } });
   }, [Boolean(offer)]);
 
-  const base = publishNote(job.data);
+  // Asking the server failed (not the publish): say so rather than "sent".
+  const base: Note = job.isError && !job.data
+    ? { key: "unknown", text: "Sent, but the editor could not check on it. Open Versions in a minute to see whether it is live.", tone: "wait", stay: true, link: true }
+    : publishNote(job.data);
   const note: Note = offer && base.key === "live" ? { ...base, key: "live-offer", text: `${base.text}. ${offer.text}`, stay: true } : base;
   if (dismissed.has(note.key)) return null;
   const dismiss = () => setDismissed((current) => new Set(current).add(note.key));

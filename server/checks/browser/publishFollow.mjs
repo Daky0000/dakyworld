@@ -72,6 +72,8 @@ try {
   /* ------------------------------------------- GitHub is the hold-up */
   job = status("VERIFYING", { notice: GITHUB, label: GITHUB });
   await page.keyboard.press("Control+Enter");
+  // Publish asks once first (PublishConfirm, 7 Dec 2026).
+  await page.getByRole("dialog").getByRole("button", { name: "Publish changes", exact: true }).click();
   await toast().getByText(GITHUB).waitFor({ timeout: 10_000 });
   check("a publish held up by GitHub says so", true);
   check("the editor asked the server about this publish", jobAsked.length >= 1);
@@ -95,6 +97,8 @@ try {
   /* ------------------------------------------- how long it usually takes */
   job = status("VERIFYING", { typicalSeconds: 40 });
   await page.keyboard.press("Control+Enter");
+  // Publish asks once first (PublishConfirm, 7 Dec 2026).
+  await page.getByRole("dialog").getByRole("button", { name: "Publish changes", exact: true }).click();
   await toast().getByText("Changes sent. Usually live in about 40 s.").waitFor({ timeout: 10_000 });
   check("a publish says how long this site's host usually takes", true);
   await toast().getByRole("button", { name: "Dismiss" }).click();
@@ -102,6 +106,8 @@ try {
   /* ------------------------------------- what the host says it is doing */
   job = status("VERIFYING", { stage: "building" });
   await page.keyboard.press("Control+Enter");
+  // Publish asks once first (PublishConfirm, 7 Dec 2026).
+  await page.getByRole("dialog").getByRole("button", { name: "Publish changes", exact: true }).click();
   await toast().getByText("Your host is building your site").waitFor({ timeout: 10_000 });
   check("while the host builds, the toast says so", true);
   job = status("DEPLOY_FAILED", { label: "The host did not rebuild", hostMessage: "Build script returned non-zero exit code: 2" });
@@ -112,6 +118,8 @@ try {
   /* ------------------------------------------- the host is late */
   job = status("VERIFYING", { late: true, label: LATE, createdAt: new Date(Date.now() - 2 * 60 * 60_000 - 60_000).toISOString() });
   await page.keyboard.press("Control+Enter");
+  // Publish asks once first (PublishConfirm, 7 Dec 2026).
+  await page.getByRole("dialog").getByRole("button", { name: "Publish changes", exact: true }).click();
   await toast().getByText(LATE).waitFor({ timeout: 10_000 });
   check("a host two hours late is called late, not failed", !(await toast().textContent()).includes("has not changed"));
 

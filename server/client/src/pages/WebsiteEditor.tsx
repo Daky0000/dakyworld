@@ -21,7 +21,7 @@ import { Badge, Button, RelativeTime } from "../components/ui";
 import { TourHost } from "../components/TourHost";
 import { HelpDialog } from "../components/HelpDialog";
 import { startTour, tourAction, TOUR_EVENTS, TOURS, type TourId } from "../lib/tours";
-import { tourSeen, useUiState } from "../lib/uiState";
+import { tourSeen, updateUiState, useUiState } from "../lib/uiState";
 import { LinkDestinationField } from "../components/LinkDestinationField";
 import { PublishedToast } from "../components/PublishedToast";
 import { PublishFollow } from "../components/PublishFollow";
@@ -35,6 +35,8 @@ import type { BrandPreset } from "../lib/websiteBrandPresets";
 import { WebsiteAssetLibrary, WebsiteAssetPickerModal, type CapturedHtmlImage } from "../components/WebsiteAssetLibrary";
 import { MakeSharedPanel, SharedElementPanel, SharedPublishReview } from "../components/WebsiteShared";
 import { PublishReview, type WebsiteReview } from "../components/PublishReview";
+import { PublishConfirm } from "../components/PublishConfirm";
+import { useConfirm } from "../components/ConfirmDialog";
 import { ColorCodeInput, parseStyle, writeStyle } from "../components/InspectorControls";
 import { extractColorsFromMarkup } from "../lib/pageColors";
 import { INSPECTED_PROPERTIES, toHex, type ElementFacts } from "../lib/elementInspector";
@@ -47,7 +49,7 @@ import { WebsiteAgentChat } from "../components/WebsiteAgentChat";
 import { WebsitePageSeoInspector } from "../components/WebsitePageSeoInspector";
 import { WebsitePlanChip, notifyTierStatusChanged, useWebsiteTierStatus } from "../components/WebsiteTierStatusBanner";
 import { Destination, FieldRow } from "../components/WebsiteFieldRow";
-import { ConflictDialog } from "../components/WebsiteConflictDialog";
+import { ConflictDialog, sideText } from "../components/WebsiteConflictDialog";
 
 import {
   IconArrowLeft,
@@ -404,8 +406,12 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
   const documentHash = useRef<string | null>(null);
   /** Somebody else saved first. Their version and this one, side by side. */
   const [conflict, setConflict] = useState<DraftConflict | null>(null);
+  /** The last save was refused for a reason other than a conflict, and these edits are only in this browser. */
+  const [saveFailed, setSaveFailed] = useState(false);
   /** The publishing history, and the two ways back out of a bad publish. */
   const [reviewOpen, setReviewOpen] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmDialog, askConfirm] = useConfirm();
   const publishPending = useRef(false);
   const [showVersions, setShowVersions] = useState(false);
   const [showFindReplace, setShowFindReplace] = useState(false);
@@ -1169,10 +1175,14 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
         // them away while the dialog was still open.
         return;
       }
+      setSaveFailed(true);
       setFailure(err instanceof ApiError ? err.message : "Those changes could not be saved.");
     },
     onSuccess: (result, submitted) => {
       setFailure(null);
+      setSaveFailed(false);
+      // The tour's "make a real edit" step waits on this, not on a Next click.
+      tourAction("draft-saved");
       notifyTierStatusChanged();
       dirty.current = Boolean(result.unknown?.length) || JSON.stringify(latestEdits.current) !== JSON.stringify(submitted);
       failedSave.current = result.unknown?.length ? JSON.stringify(submitted) : null;
@@ -1302,6 +1312,19 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
     return () => clearTimeout(timer);
   }, [edits, saveNow, liveBlind, conflict, canEdit, reviewOpen, showVersions]);
 
+  // A save that failed because the connection dropped is not retried by the
+  // autosave (it would fail the same way in a loop), so nothing happened until
+  // the person typed again. When the browser is back online, try once.
+  useEffect(() => {
+    const retry = () => {
+      if (!saveFailed || !dirty.current || conflict || !canEdit || save.isPending) return;
+      failedSave.current = null;
+      save.mutate(latestEdits.current);
+    };
+    window.addEventListener("online", retry);
+    return () => window.removeEventListener("online", retry);
+  }, [saveFailed, conflict, canEdit, save]);
+
   useEffect(() => {
     if (!dirty.current) return;
     try { sessionStorage.setItem(localDraftKey, JSON.stringify({ revision: revision.current, documentHash: documentHash.current, values: edits })); } catch { /* Server saving remains authoritative. */ }
@@ -1375,7 +1398,7 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       const inField = !!target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA");
-      if (event.defaultPrevented || showAI || reviewOpen || showVersions) return;
+      if (event.defaultPrevented || showAI || reviewOpen || confirmOpen || showVersions) return;
       if ((event.ctrlKey || event.metaKey) && ["s", "Enter"].includes(event.key)) {
         event.preventDefault();
         if (!canEdit || publishPending.current || structurePending.current) return;
@@ -1423,7 +1446,7 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [restore, pick, tell, showAI, reviewOpen, showVersions, canEdit, access.data, save]);
+  }, [restore, pick, tell, showAI, reviewOpen, confirmOpen, showVersions, canEdit, access.data, save]);
 
   /**
    * The looks again after a publish. They used to be left to fire whatever
@@ -1467,6 +1490,7 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
       // Nor a WordPress site, which nothing rebuilds: WordPress saved it.
       if (!isDemo && !result.hosted && !page.data?.site.wordpress && result.mode !== "pull_request" && !tourSeen(uiState, PUBLISH_DELAY_NOTICE)) setDelayNotice(result);
       setReviewOpen(false);
+      setConfirmOpen(false);
       setEdits({});
       dirty.current = false;
       try { sessionStorage.removeItem(localDraftKey); } catch { /* Optional recovery storage. */ }
@@ -1492,6 +1516,7 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
     },
     onError: (err) => {
       setPublished(null);
+      setConfirmOpen(false);
       setFailure(err instanceof ApiError ? err.message : "The publish did not finish.");
       // The page may have moved under the draft; reload so the editor shows it
       // as it now is rather than as it was when this screen opened.
@@ -1500,13 +1525,16 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
   });
 
   /**
-   * Publish is one click, for a customer's page as much as a demo (Dan,
-   * 17 Oct 2026). The review screen — asset references, guard findings, the
-   * diff — read as a wall of faults on a page that was fine, so it no longer
-   * stands between the button and the site. The server still refuses what
-   * would really break: a draft that moved, a page that changed under it.
+   * Publish asks once (Dan, 7 Dec 2026, reversing the one-click Publish of
+   * 17 Oct 2026). Not the full review screen — asset references, guard
+   * findings and the diff read as a wall of faults on a page that was fine —
+   * but `PublishConfirm`: which page, what changes, who is publishing and
+   * when it will be live. The full review is still under More. The server
+   * still refuses what would really break: a draft that moved, a page that
+   * changed under it.
    */
-  const publishNow = () => {
+  const publishNow = () => setConfirmOpen(true);
+  const publishConfirmed = () => {
     publish.mutate({ revision: revision.current, sourceHash: "", prTitle: "" } as unknown as WebsiteReview);
   };
 
@@ -1678,6 +1706,22 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
   useEffect(() => { if (pickedId) setEverPicked(true); }, [pickedId]);
   const [phoneChecked, setPhoneChecked] = useState(false);
   useEffect(() => { if (device === "mobile" && mode !== "edit") setPhoneChecked(true); }, [device, mode]);
+  // The first-edit checklist's ticks, kept on the account so a reload does not
+  // take them back. "Saved" means the server has the draft.
+  useEffect(() => {
+    if (isDemo || !page.data) return;
+    const publishedOnce = Boolean(published || page.data.page.lastPublishedAt);
+    const savedChange = Object.values(edits).some((edit) => Object.keys(edit).length > 0) && !dirty.current && !save.isPending && !saveFailed;
+    const reached = [
+      everPicked && "first-edit:select",
+      (savedChange || publishedOnce) && "first-edit:saved",
+      phoneChecked && "first-edit:phone",
+      publishedOnce && "first-edit:publish",
+    ].filter((key): key is string => Boolean(key) && uiState.tours?.[key as string]?.status !== "done");
+    if (!reached.length) return;
+    const at = new Date().toISOString();
+    updateUiState({ tours: Object.fromEntries(reached.map((key) => [key, { status: "done" as const, at }])) });
+  }, [isDemo, page.data, published, edits, save.isPending, saveFailed, everPicked, phoneChecked, uiState]);
 
   // What a guided tour may be waiting for (lib/tours.ts). Announced from
   // state, so every way of doing the thing counts — clicking the page, the
@@ -1710,7 +1754,7 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
     modeForTour.current = mode;
     tourAction(mode === "preview" ? "mode-preview" : mode === "edit" ? "mode-list" : "mode-visual");
   }, [mode]);
-  useEffect(() => { if (reviewOpen) tourAction("publish-review-opened"); }, [reviewOpen]);
+  useEffect(() => { if (reviewOpen || confirmOpen) tourAction("publish-review-opened"); }, [reviewOpen, confirmOpen]);
   useEffect(() => { if (showVersions) tourAction("versions-opened"); }, [showVersions]);
   useEffect(() => { if (assetModalOpen) tourAction("asset-picker-opened"); }, [assetModalOpen]);
   useEffect(() => { if (contextMenu) tourAction("context-menu-opened"); }, [contextMenu]);
@@ -2196,7 +2240,7 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
   const picked = pickedId ? (allFields.find((field) => field.id === pickedId) ?? null) : null;
   const changedCount = Object.values(edits).filter((edit) => Object.keys(edit).length > 0).length + (page.data.structure?.changed ? 1 : 0);
   const canPublish = access.data?.capabilities.publish === true;
-  const readOnly = !canEdit || publish.isPending || reviewOpen || showVersions || structureBusy;
+  const readOnly = !canEdit || publish.isPending || reviewOpen || confirmOpen || showVersions || structureBusy;
   // The menu shows "Del" beside Delete, so the key does what the item does,
   // through the same door: the one question for a block holding a form or
   // scripts, and refused wherever the item is greyed out. Only on the canvas,
@@ -2312,7 +2356,11 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
 
   const status = structureBusy ? "Updating layout…" : save.isPending
     ? "Saving…"
-    : dirty.current
+    : conflict
+      ? "Not saved: someone else saved this page"
+      : saveFailed && dirty.current
+      ? "Not saved: your changes are only in this browser"
+      : dirty.current
       ? "Unsaved changes"
       : changedCount > 0
         ? `Draft saved · ${changedCount} unpublished change${changedCount === 1 ? "" : "s"}`
@@ -2930,12 +2978,16 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
    * The first-edit checklist, read from state. Selecting, changing, looking at
    * a phone and publishing are each something the editor can see happen.
    */
+  // Each tick is also kept on the account (ui-state), so a reload or another
+  // device does not take it back. "Change" counts only once the server has
+  // the draft, not while the words exist only in this browser.
+  const everPublished = Boolean(published || page.data.page.lastPublishedAt);
   const firstEditSteps = [
-    { label: "Select something on the page", done: everPicked || Boolean(pickedId) },
-    { label: "Change its words or style", done: changedCount > 0 || Boolean(published) },
-    { label: "Check it on a phone", done: phoneChecked },
-    { label: "Publish your changes", done: Boolean(published) },
-  ];
+    { key: "first-edit:select", label: "Select something on the page", done: everPicked || Boolean(pickedId) },
+    { key: "first-edit:saved", label: "Change its words or style, and see Draft saved", done: (changedCount > 0 && !dirty.current && !save.isPending && !saveFailed) || everPublished },
+    { key: "first-edit:phone", label: "Check it on a phone", done: phoneChecked },
+    { key: "first-edit:publish", label: everPublished || canPublish ? "Publish your changes" : "Ask somebody who can publish to publish them", done: everPublished },
+  ].map((step) => ({ ...step, done: step.done || uiState.tours?.[step.key]?.status === "done" }));
   const firstEditDone = firstEditSteps.filter((step) => step.done).length;
   const firstEdit =
     canEdit && !readOnly && !guideHidden && mode === "visual" && !isDemo && firstEditDone < firstEditSteps.length
@@ -2950,6 +3002,23 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
   return (
     <div className={`website-editor dx-editor editor-${editorTheme} flex h-full min-h-0 flex-col`}>
       <EditorTips frame={frame} />
+      {confirmDialog}
+      {confirmOpen && (
+        <PublishConfirm
+          siteName={site.name}
+          pageTitle={page.data.page.title}
+          pagePath={page.data.page.path}
+          publisher={user?.name || user?.email || "you"}
+          changes={Object.entries(edits).filter(([, edit]) => Object.keys(edit).length > 0).map(([id, edit]) => ({ id, label: allFields.find((field) => field.id === id)?.label ?? "A part of the page", after: sideText(edit) }))}
+          structureChanges={page.data.structure?.changed ? (page.data.structure.changes.length ? page.data.structure.changes : ["Blocks added, moved or removed"]) : []}
+          sharedNote={(page.data.shared?.elements ?? []).some((element) => element.pendingSlots > 0) ? "A shared element on this page (such as a header or footer) has its own unpublished changes. Publish those from its panel, because they change every page that carries it." : null}
+          destination={isDemo ? "demo" : hostedHere ? "hosted" : site.wordpress ? "wordpress" : "repository"}
+          pending={publish.isPending}
+          onConfirm={publishConfirmed}
+          onCancel={() => setConfirmOpen(false)}
+          onFullReview={() => { setConfirmOpen(false); setReviewOpen(true); }}
+        />
+      )}
       {reviewOpen && <PublishReview pageId={pageId} siteId={site.id} hasRepository={Boolean(site.repo)} wordpress={Boolean(site.wordpress)} pending={publish.isPending} onClose={() => setReviewOpen(false)} onConfirm={review => publish.mutate(review)} />}
       {showAI && canEdit && <WebsiteAssistant pageId={pageId} selectedFieldId={pickedId} fieldLabel={picked?.label} values={edits} onClose={() => setShowAI(false)} onApply={async (values, structuralActions) => {
         if (structuralActions && structuralActions.length > 0) {
@@ -3205,11 +3274,13 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
           </div>
           <span
             data-tour="save-status"
-            className={`dx-status${dirty.current || changedCount > 0 ? " dirty" : ""}`}
+            className={`dx-status${(saveFailed && dirty.current) || conflict ? " failed" : dirty.current || changedCount > 0 ? " dirty" : ""}`}
             title={page.data.builtFrom ? `Built from ${page.data.builtFrom.filePath}${page.data.builtFrom.detail ? ` — ${page.data.builtFrom.detail}` : ""}` : status}
           >
             <span className="dx-dot" />
-            <span className="dx-hide-md truncate">{status}</span>
+            {/* Read out whenever it changes. On narrow screens the words are
+                visually hidden rather than removed, so they are still read. */}
+            <span className="dx-status-text truncate" role="status" aria-live="polite">{status}</span>
           </span>
           {latestReview && (
             <button
@@ -3449,7 +3520,7 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
                       disabled={discard.isPending || save.isPending || publish.isPending}
                       onClick={() => {
                         setMenu(null);
-                        if (window.confirm("Discard all unpublished changes on this page? The live website stays unchanged.")) discard.mutate();
+                        void askConfirm({ title: "Discard all unpublished changes on this page?", body: "Every change you have made since the last publish is thrown away. Your live website stays exactly as it is.", confirmLabel: "Discard changes", cancelLabel: "Keep my changes", tone: "danger" }).then((ok) => { if (ok) discard.mutate(); });
                       }}
                     >
                       <IconTrash size={15} /><span>Discard</span>
@@ -3531,7 +3602,14 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
       {!isDemo && page.data?.site.repo && <DeployWarning siteId={page.data.site.id} canManage={access.data?.capabilities.manage === true} />}
       {failure && (
         <div className="flex-none border-b border-line px-4 py-3">
-          <div className="rounded-xl border border-warn-line bg-warn-surface px-3.5 py-2.5 text-sm text-warn-text">{failure}</div>
+          <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-warn-line bg-warn-surface px-3.5 py-2.5 text-sm text-warn-text">
+            <span className="min-w-0 flex-1">{failure}</span>
+            {saveFailed && dirty.current && canEdit && (
+              <button type="button" className="dx-btn" disabled={save.isPending} onClick={() => { failedSave.current = null; save.mutate(latestEdits.current); }}>
+                {save.isPending ? "Saving…" : "Try saving again"}
+              </button>
+            )}
+          </div>
         </div>
       )}
       {/* A publish is announced in the corner and gets out of the way: the
@@ -3774,6 +3852,10 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
                     </li>
                   ))}
                 </ol>
+                <details className="dx-guide-help">
+                  <summary>What can I safely edit?</summary>
+                  <p>Words, links, buttons, pictures and their descriptions, and the look of anything you can select. Your changes save as a private draft and nothing is live until you publish. Parts your website's code builds (marked when you select them) cannot be changed here, and a shared header or footer changes every page that carries it. You can undo, or put back any earlier version from History.</p>
+                </details>
                 <button type="button" className="dx-tourcta" onClick={() => startTour("editor")}>
                   <IconSparkles size={14} />Take the editor tour
                 </button>
@@ -4388,6 +4470,7 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
           onClearSelection={() => pick(null)}
           edits={edits}
           canEdit={canEdit}
+          canPublish={access.data?.capabilities.publish === true}
           canUndo={historyState.canUndo}
           canRedo={historyState.canRedo}
           onUndo={() => void restore(-1)}

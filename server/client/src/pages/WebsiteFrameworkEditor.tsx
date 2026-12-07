@@ -185,6 +185,7 @@ export function WebsiteFrameworkEditor() {
         siteName={data.site.repo ?? data.page.title}
         selectedFieldId={selected}
         canEdit={access.data?.capabilities.source !== false}
+        canPublish={access.data?.capabilities.publish === true}
         edits={{}}
         onApplyLocalEdits={() => {
           setFrameToken((token) => token + 1);

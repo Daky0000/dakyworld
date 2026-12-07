@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "../lib/api";
 import { useWebsiteAccess } from "./WebsiteMembers";
+import { useConfirm } from "./ConfirmDialog";
 import type { FieldChangeSummary, RollbackDiff, SitePageVersionRow } from "../lib/types";
 import { Badge, Button, EmptyState, RelativeTime } from "./ui";
 
@@ -74,6 +75,7 @@ export function WebsiteVersions({ pageId, siteId, draftRevision, onClose, onRest
   const [note, setNote] = useState<string | null>(null);
   /** The version somebody has asked to put back on the site, and what that would do. */
   const [confirming, setConfirming] = useState<{ version: SitePageVersionRow; diff: RollbackDiff } | null>(null);
+  const [restoreDialog, askConfirm] = useConfirm();
 
   const versions = useQuery({
     queryKey: ["website", "versions", pageId],
@@ -141,7 +143,7 @@ export function WebsiteVersions({ pageId, siteId, draftRevision, onClose, onRest
 
   const confirmDialog = confirming && (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-ink/40 p-6">
-      <div className="flex max-h-full w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-line bg-white shadow-xl">
+      <div role="dialog" aria-modal="true" aria-label={`Put version ${confirming.version.number} back on the site`} className="flex max-h-full w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-line bg-white shadow-xl">
         <div className="flex-none border-b border-line px-6 py-4">
           <h3 className="font-display text-base tracking-[-.02em]">Put version {confirming.version.number} back on the site?</h3>
           <p className="mt-1 text-xs text-warn-text">{confirming.diff.warning}</p>
@@ -175,6 +177,7 @@ export function WebsiteVersions({ pageId, siteId, draftRevision, onClose, onRest
   if (inline) {
     return (
       <div className="dx-stack">
+        {restoreDialog}
         {failure && <p role="alert" className="dx-note warn" style={{ margin: 0 }}>{failure}</p>}
         {note && <p className="dx-hint">{note}</p>}
         <div className="dx-row sel">
@@ -192,7 +195,7 @@ export function WebsiteVersions({ pageId, siteId, draftRevision, onClose, onRest
                 <div className="dx-hint"><RelativeTime value={version.createdAt} /> · {version.summary[0] ? summaryLine(version.summary[0]) : `${version.changed} change${version.changed === 1 ? "" : "s"}`}</div>
               </div>
               {access.data?.capabilities.edit && (
-                <button type="button" className="dx-btn dx-soft" style={{ height: 26 }} disabled={restore.isPending} onClick={() => { if (window.confirm("Replace the saved draft with the edits from this version?")) restore.mutate(version.id); }}>
+                <button type="button" className="dx-btn dx-soft" style={{ height: 26 }} disabled={restore.isPending} onClick={() => { void askConfirm({ title: `Restore version ${version.number} as your draft?`, body: "Your saved draft is replaced with this version's content. Nothing changes on your live website until you publish.", confirmLabel: "Restore as draft", cancelLabel: "Cancel" }).then((ok) => { if (ok) restore.mutate(version.id); }); }}>
                   Restore
                 </button>
               )}
@@ -209,6 +212,7 @@ export function WebsiteVersions({ pageId, siteId, draftRevision, onClose, onRest
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-ink/30">
+      {restoreDialog}
       <div className="flex h-full w-full max-w-xl flex-col overflow-hidden border-l border-line bg-white">
         <div className="flex flex-none items-center justify-between border-b border-line px-5 py-4">
           <div>
@@ -282,7 +286,7 @@ export function WebsiteVersions({ pageId, siteId, draftRevision, onClose, onRest
                   )}
 
                   <div className="mt-3 flex flex-wrap gap-2">
-                    {access.data?.capabilities.edit && <Button variant="secondary" size="sm" disabled={restore.isPending} onClick={() => { if (window.confirm("Replace the saved draft with the edits from this version?")) restore.mutate(version.id); }}>
+                    {access.data?.capabilities.edit && <Button variant="secondary" size="sm" disabled={restore.isPending} onClick={() => { void askConfirm({ title: `Restore version ${version.number} as your draft?`, body: "Your saved draft is replaced with this version's content. Nothing changes on your live website until you publish.", confirmLabel: "Restore as draft", cancelLabel: "Cancel" }).then((ok) => { if (ok) restore.mutate(version.id); }); }}>
                       Restore as draft
                     </Button>}
                     {access.data?.capabilities.publish && (

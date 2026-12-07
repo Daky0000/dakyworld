@@ -5,7 +5,8 @@ import { mkdir } from "node:fs/promises";
  * The editor tour, taken the way a new customer takes it.
  *
  * Each step that asks for something is finished by doing it — selecting the
- * heading, changing it, switching to Phone, opening Preview — and never by a
+ * heading, switching to Phone, changing the heading until the draft is saved,
+ * right-clicking — and never by a
  * Next button, so this check fails if a screen stops announcing what happened
  * (lib/tours.ts `tourAction`). It also proves the tour does not block the page:
  * every click below lands on the editor while the spotlight is up. At the end
@@ -18,6 +19,7 @@ const errors = [];
 const saved = [];
 page.on("pageerror", (error) => errors.push(error.message));
 const capabilities = Object.fromEntries(["view", "edit", "review", "publish", "manage", "members", "source"].map((key) => [key, true]));
+let savedDrafts = 0;
 const document = { site: { id: "demo", name: "Demo website", publicUrl: "https://example.com", repo: "demo/site" }, links: [], readFrom: "imported file", page: { id: "one", title: "Home", path: "/", filePath: "index.html", status: "LIVE", url: "https://example.com", lastPublishedAt: null }, sections: [{ id: "hero", label: "Hero", kind: "section", fields: [{ id: "hero.title", kind: "text", tag: "h1", value: "Welcome home", preview: "Welcome home", label: "Main heading", order: 0 }] }], draft: { revision: 0, savedAt: null, savedBy: null, values: {} }, problems: [] };
 let uiState = {};
 await page.route("**/api/**", (route) => {
@@ -31,6 +33,7 @@ await page.route("**/api/**", (route) => {
   }
   if (url.pathname.endsWith("/auth/me")) return route.fulfill({ json: { id: "tour-tester", name: "New Customer", external: true, permissions: [], uiState } });
   if (url.pathname.endsWith("/draft")) {
+    if (route.request().method() === "PUT") savedDrafts++;
     const payload = route.request().postDataJSON();
     document.draft = { ...document.draft, values: payload?.values ?? {}, revision: document.draft.revision + 1, savedAt: new Date().toISOString() };
     return route.fulfill({ json: { revision: document.draft.revision, problems: [], unknown: [] } });
@@ -52,13 +55,14 @@ try {
   await page.getByRole("button", { name: "Start the tour", exact: true }).click();
   const next = () => page.getByRole("button", { name: "Next", exact: true }).click();
   await step("Pick how you work").waitFor();
-  assert.match(await step("Pick how you work").innerText(), /STEP 1 OF 10/);
+  assert.match(await step("Pick how you work").innerText(), /STEP 1 OF 11/);
   assert.ok(saved.some((patch) => patch.tours?.editor?.status === "started"), "Starting a tour is recorded on the account");
   // A held step stops stray clicks reaching the page.
   assert.equal(await page.locator(".dx-t-block").count(), 1, "A reading step holds the screen still");
   await next();
+  // Switching screen size is the step: no Next.
   await step("Check every screen size").waitFor();
-  await next();
+  await page.getByRole("button", { name: "Phone", exact: true }).click();
 
   // A waiting step lets the page through, and selecting something by any route finishes it.
   await step("Click anything to edit it").waitFor();
@@ -66,7 +70,12 @@ try {
   assert.equal(await page.locator(".dx-t-ring.wait").count(), 1, "A doing step pulses its ring");
   await page.frameLocator('iframe[title="Page"]').locator("h1").waitFor();
   await page.frameLocator('iframe[title="Page"]').locator("h1").evaluate(() => parent.postMessage({ source: "dakyworld-preview", type: "select", id: "hero.title" }, location.origin));
+  // A real edit, finished only when the server has saved the draft.
+  await step("Change something and watch it save").waitFor();
+  const draftsBefore = savedDrafts;
+  await page.frameLocator('iframe[title="Page"]').locator("h1").evaluate(() => parent.postMessage({ source: "dakyworld-preview", type: "text", id: "hero.title", html: "Welcome to our home", final: true }, location.origin));
   await step("All the settings in one place").waitFor();
+  assert.ok(savedDrafts > draftsBefore, "The edit step finished on a saved draft, not on a click");
   await next();
 
   // The tour asks the editor for the Style tab, where Normal / Hover lives.

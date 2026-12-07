@@ -115,6 +115,8 @@ try {
     /* ------------------------------------------- publishing, and looking again */
     const publishOnce = async (count) => {
       await page.keyboard.press("Control+Enter");
+      // Publish asks once first (PublishConfirm, 7 Dec 2026).
+      await page.getByRole("dialog").getByRole("button", { name: "Publish changes", exact: true }).click();
       await page.waitForFunction((expected) => window.__looks.length === expected, count * 3);
       check(`publish ${count} went out`, publishes.length === count);
     };

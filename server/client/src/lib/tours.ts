@@ -74,7 +74,7 @@ export const TOURS: Record<TourId, Tour> = {
       title: "Welcome to the editor",
       body: "Everything you need to change your website is here, and nothing goes live until you publish. This tour takes about a minute.",
     },
-    done: ["Select anything to edit it", "Style normal and hover", "Use the tool rail and search", "Publish when ready"],
+    done: ["Select anything to edit it; it saves as a draft", "Style normal and hover", "Use the tool rail and search", "Publish when ready"],
     steps: [
       {
         id: "modes",
@@ -88,6 +88,8 @@ export const TOURS: Record<TourId, Tour> = {
         target: '[data-tour="devices"]',
         title: "Check every screen size",
         body: "Switch between desktop, tablet and phone. Changes made on tablet or phone only apply to those screens.",
+        waitFor: "device-changed",
+        doText: "Try it: switch to Phone, then back",
         optional: true,
       },
       {
@@ -98,6 +100,16 @@ export const TOURS: Record<TourId, Tour> = {
         body: "Selecting something opens its settings on the right. Double-click words to type straight into them.",
         waitFor: "field-selected",
         doText: "Try it: click a heading on your page",
+      },
+      {
+        // A real edit, confirmed by the server, rather than a click on Next:
+        // this step finishes when the draft has actually been saved.
+        id: "edit",
+        target: '[data-tour="save-status"]',
+        title: "Change something and watch it save",
+        body: "Double-click the words to type, change a word, then click away. When this says Draft saved, your change is kept, but only you can see it. Nothing is live until you publish.",
+        waitFor: "draft-saved",
+        doText: "Try it: change a word and wait for Draft saved",
       },
       {
         id: "inspector",
@@ -153,7 +165,7 @@ export const TOURS: Record<TourId, Tour> = {
         target: '[data-tour="publish"]',
         mode: "visual",
         title: "Publish when you're ready",
-        body: "Edits save as a private draft by themselves. Publish shows exactly what will change before anything goes live. The arrow beside it saves, downloads and opens every earlier version.",
+        body: "Saved is not live. Publish shows what will change and asks you to confirm before anything goes live, then tells you when your website has updated. The arrow beside it saves, downloads and opens every earlier version.",
       },
     ],
   },

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, apiUrl } from "../lib/api";
 import { Badge, Button } from "./ui";
+import { useConfirm } from "./ConfirmDialog";
 import type { SharedElementOnPage, SharedReview } from "../lib/types";
 
 /**
@@ -28,6 +29,7 @@ export function SharedElementPanel({
   onChanged: () => void;
   onReview: (sharedElementId: string) => void;
 }) {
+  const [confirmDialog, askConfirm] = useConfirm();
   const [failure, setFailure] = useState<string | null>(null);
 
   const act = useMutation({
@@ -43,6 +45,7 @@ export function SharedElementPanel({
 
   return (
     <div className={`border-b border-line px-4 py-3 ${linked ? "bg-blue/[.03]" : ""}`}>
+      {confirmDialog}
       <div className="mb-1.5 flex items-center justify-between gap-2">
         <span className="font-sans text-[11px] font-bold uppercase tracking-[.06em] text-muted">{linked ? "Shared element" : "Local element"}</span>
         {linked ? <Badge tone="info">{element.linkedPages} pages</Badge> : <Badge>Detached</Badge>}
@@ -67,9 +70,7 @@ export function SharedElementPanel({
                 name={`scope-${element.instanceId}`}
                 checked={false}
                 onChange={() => {
-                  if (window.confirm(`Make this copy of ${element.name} independent?\n\n${pageTitle} will keep exactly what it shows now, but later changes to ${element.name} will no longer reach it.`)) {
-                    act.mutate("detach");
-                  }
+                  void askConfirm({ title: `Make this copy of ${element.name} independent?`, body: `${pageTitle} keeps exactly what it shows now, but later changes to ${element.name} will no longer reach it.`, confirmLabel: "Make it independent" }).then((ok) => { if (ok) act.mutate("detach"); });
                 }}
                 className="mt-0.5 accent-blue"
               />
@@ -108,9 +109,7 @@ export function SharedElementPanel({
             type="button"
             disabled={readOnly || act.isPending}
             onClick={() => {
-              if (window.confirm(`Put this page back under ${element.name}?\n\nThis page will take the shared version, and any local changes to that part of the page will go.`)) {
-                act.mutate("relink");
-              }
+              void askConfirm({ title: `Put this page back under ${element.name}?`, body: "This page takes the shared version, and any changes made to that part of this page only are lost.", confirmLabel: "Re-link", tone: "danger" }).then((ok) => { if (ok) act.mutate("relink"); });
             }}
             className="mt-2 rounded-xl border border-line px-2.5 py-1.5 text-[11px] font-semibold text-ink transition hover:border-blue hover:text-blue disabled:opacity-50"
           >
@@ -134,6 +133,7 @@ export function SharedElementPanel({
  */
 export function SharedPublishReview({ sharedElementId, onClose, onPublished }: { sharedElementId: string; onClose: () => void; onPublished: () => void }) {
   const qc = useQueryClient();
+  const [confirmDialog, askConfirm] = useConfirm();
   const [failure, setFailure] = useState<string | null>(null);
   const [previewPageId, setPreviewPageId] = useState<string | null>(null);
 
@@ -165,6 +165,7 @@ export function SharedPublishReview({ sharedElementId, onClose, onPublished }: {
 
   return (
     <div className="fixed inset-0 z-40 flex items-start justify-center overflow-y-auto bg-ink/40 p-6" role="dialog" aria-modal="true" aria-label="Shared change review">
+      {confirmDialog}
       <div className="w-full max-w-3xl rounded-2xl border border-line bg-white p-5 shadow-xl shadow-ink/10">
         {review.isLoading && <p className="text-sm text-muted">Working out what this would change…</p>}
         {review.isError && <p className="text-sm text-warn-text">{review.error instanceof ApiError ? review.error.message : "That change could not be reviewed."}</p>}
@@ -250,7 +251,7 @@ export function SharedPublishReview({ sharedElementId, onClose, onPublished }: {
                 {publish.isPending ? "Publishing…" : `Publish to ${review.data.pages.length} page${review.data.pages.length === 1 ? "" : "s"}`}
               </Button>
               <Button variant="ghost" size="sm" disabled={discard.isPending} onClick={() => {
-                if (window.confirm(`Throw away the unpublished changes to ${review.data!.name}? They will go from every page at once.`)) discard.mutate();
+                void askConfirm({ title: `Throw away the unpublished changes to ${review.data!.name}?`, body: "They are removed from every page that carries it, all at once. Your live website is not affected.", confirmLabel: "Discard the change", tone: "danger" }).then((ok) => { if (ok) discard.mutate(); });
               }}>
                 Discard the change
               </Button>

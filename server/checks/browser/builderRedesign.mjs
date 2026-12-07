@@ -56,11 +56,13 @@ try {
   await page.waitForFunction(()=>document.querySelector('[aria-label="Main heading"]').textContent==='Welcome home');
   await page.keyboard.press('Control+Shift+z');
   await page.waitForFunction(()=>document.querySelector('[aria-label="Main heading"]').textContent==='Changed heading');
-  await page.keyboard.press('Control+Enter');await page.getByRole('heading',{name:'Review your changes'}).waitFor();
-  assert.equal(writes.some(x=>x.endsWith('/publish')),false,'Shortcut opens review, never publishes');
-  await page.getByRole('button',{name:'Keep editing'}).click();
+  // The shortcut asks first (PublishConfirm), and saying no publishes nothing.
+  await page.keyboard.press('Control+Enter');await page.getByRole('heading',{name:/^Publish changes to /}).waitFor();
+  assert.equal(writes.some(x=>x.endsWith('/publish')),false,'Shortcut opens the confirmation, never publishes');
+  await page.getByRole('button',{name:'Not yet'}).click();
   await page.getByRole('button',{name:'More publish options',exact:true}).click();
-  page.once('dialog',dialog=>dialog.dismiss());await page.getByRole('menuitem',{name:'Discard',exact:true}).click();
+  await page.getByRole('menuitem',{name:'Discard',exact:true}).click();
+  await page.getByRole('alertdialog').getByRole('button',{name:'Keep my changes'}).click();
   assert.equal(document.draft.values['hero.title'].value,'Changed heading');
   await page.getByRole('button',{name:'Assistant',exact:true}).click();
   await page.getByLabel('What would you like to change?').fill('Make this heading clearer');

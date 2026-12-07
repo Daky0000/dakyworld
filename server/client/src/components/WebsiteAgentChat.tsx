@@ -62,7 +62,7 @@ const PERMISSION_MODES: Array<{
     id: "full",
     label: "Full Auto-Edit (Edit Everything)",
     shortLabel: "Full Auto",
-    badgeClass: "bg-emerald-500/15 text-emerald-300 border-emerald-400/30",
+    badgeClass: "bg-positive/15 text-positive border-positive/30",
     description:
       "Automatically executes all edits across the page or entire site. Only asks for approval before deleting elements or replacing entire text.",
   },
@@ -78,7 +78,7 @@ const PERMISSION_MODES: Array<{
     id: "ask",
     label: "Ask First (Always Confirm)",
     shortLabel: "Ask First",
-    badgeClass: "bg-amber-500/15 text-amber-700 border-amber-500/30",
+    badgeClass: "bg-warn/15 text-warn-text border-warn/30",
     description:
       "Always shows a change proposal and waits for your explicit approval before modifying anything.",
   },
@@ -196,6 +196,7 @@ export function WebsiteAgentChat({
   onClearSelection,
   edits,
   canEdit,
+  canPublish = false,
   canUndo = false,
   canRedo = false,
   onApplyLocalEdits,
@@ -219,6 +220,8 @@ export function WebsiteAgentChat({
   onClearSelection?: () => void;
   edits: Record<string, FieldEdit>;
   canEdit: boolean;
+  /** Without publish rights the plan is applied to drafts only; the server would refuse the batch publish anyway. */
+  canPublish?: boolean;
   canUndo?: boolean;
   canRedo?: boolean;
   onApplyLocalEdits: (values: Record<string, FieldEdit>) => void;
@@ -852,8 +855,8 @@ export function WebsiteAgentChat({
               <div className="relative flex items-center justify-center">
                 <SparkIcon className="h-7 w-7 text-white fill-white" />
                 <span className="absolute -top-1.5 -right-1.5 flex h-3 w-3">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                  <span className="relative inline-flex rounded-full h-3 w-3 bg-emerald-500 border-2 border-ink"></span>
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-positive opacity-75"></span>
+                  <span className="relative inline-flex rounded-full h-3 w-3 bg-positive border-2 border-ink"></span>
                 </span>
               </div>
             )}
@@ -957,7 +960,7 @@ export function WebsiteAgentChat({
                     );
                   })}
                 </div>
-                <div className="mt-2 rounded-lg border border-amber-500/30 bg-amber-500/15 px-2.5 py-1.5 text-[10px] text-amber-800">
+                <div className="mt-2 rounded-lg border border-warn/30 bg-warn/15 px-2.5 py-1.5 text-[10px] text-warn-text">
                   <strong>Safety Guard:</strong> Deleting sections or replacing entire text blocks will always ask for your confirmation first.
                 </div>
               </div>
@@ -1067,7 +1070,7 @@ export function WebsiteAgentChat({
                                 }`}
                         </span>
                         {msg.requiresApproval && !msg.applied && (
-                          <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-800 border border-amber-500/30">
+                          <span className="rounded-full bg-warn/15 px-2 py-0.5 text-[10px] font-semibold text-warn-text border border-warn/30">
                             Approval Required
                           </span>
                         )}
@@ -1078,9 +1081,9 @@ export function WebsiteAgentChat({
                         !msg.applied &&
                         msg.plan.approvalReasons &&
                         msg.plan.approvalReasons.length > 0 && (
-                          <div className="mb-2.5 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2 text-[11px] text-amber-950">
-                            <div className="font-semibold flex items-center gap-1.5 text-amber-950">
-                              <IconAlertCircle size={14} className="text-amber-600 shrink-0" />
+                          <div className="mb-2.5 rounded-lg border border-warn/30 bg-warn/10 p-2 text-[11px] text-warn-text">
+                            <div className="font-semibold flex items-center gap-1.5 text-warn-text">
+                              <IconAlertCircle size={14} className="text-warn shrink-0" />
                               <span>Permission Requested:</span>
                             </div>
                             <ul className="mt-1 list-disc pl-4 space-y-0.5 text-[10px]">
@@ -1182,22 +1185,22 @@ export function WebsiteAgentChat({
 
                       {/* Action / Approval / Escalation Footer */}
                       {msg.plan.actionKind === "escalation" || msg.plan.escalation ? (
-                        <div className="mt-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-ink">
+                        <div className="mt-3 rounded-xl border border-warn/30 bg-warn/10 p-3 text-ink">
                           <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-1.5 font-bold text-xs text-amber-950">
-                              <IconFileText size={14} className="text-amber-800 shrink-0" />
+                            <div className="flex items-center gap-1.5 font-bold text-xs text-warn-text">
+                              <IconFileText size={14} className="text-warn-text shrink-0" />
                               <span>Developer help requested</span>
                               {msg.plan.escalation?.reportNumber && (
-                                <span className="rounded bg-amber-600 px-1.5 py-0.5 text-[10px] font-mono text-white">
+                                <span className="rounded bg-warn px-1.5 py-0.5 text-[10px] font-mono text-white">
                                   #{msg.plan.escalation.reportNumber}
                                 </span>
                               )}
                             </div>
-                            <span className="rounded-full bg-amber-200 px-2 py-0.5 text-[10px] font-semibold text-amber-900">
+                            <span className="rounded-full bg-warn-line px-2 py-0.5 text-[10px] font-semibold text-warn-text">
                               Sent
                             </span>
                           </div>
-                          <p className="mt-1.5 text-[11px] text-amber-900 leading-relaxed">
+                          <p className="mt-1.5 text-[11px] text-warn-text leading-relaxed">
                             A DakyXTech developer has your request, with the page and element you were on, and will get back to you.
                           </p>
                         </div>
@@ -1238,12 +1241,18 @@ export function WebsiteAgentChat({
                             </div>
                           </div>
 
-                          {msg.plan.pages.length > 0 && (
+                          {msg.plan.pages.length > 0 && !canPublish && !msg.publishedLive && (
+                            <p className="rounded-lg border border-line bg-sunken px-2.5 py-1.5 text-[10px] text-muted">
+                              Publishing these pages needs publishing access on this website. Apply the changes as drafts and ask somebody who can publish.
+                            </p>
+                          )}
+                          {msg.plan.pages.length > 0 && (canPublish || msg.publishedLive) && (
                             <div className="flex items-center justify-between rounded-lg border border-line bg-sunken px-2.5 py-1.5">
                               {msg.publishedLive ? (
                                 <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-positive-text">
                                   <IconUploadCloud size={13} />
-                                  <span>Published live to {siteName}</span>
+                                  {/* A commit, not a live page: the host still has to rebuild. */}
+                                  <span>Sent to {siteName}. It goes live once the host has rebuilt the site.</span>
                                 </span>
                               ) : (
                                 <>
@@ -1302,7 +1311,7 @@ export function WebsiteAgentChat({
                                   msg.userPrompt || msg.text,
                                 )
                               }
-                              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-line bg-sunken px-2.5 py-1 text-[10px] font-semibold text-ink hover:border-amber-500 hover:text-amber-800 transition disabled:opacity-50"
+                              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-line bg-sunken px-2.5 py-1 text-[10px] font-semibold text-ink hover:border-warn hover:text-warn-text transition disabled:opacity-50"
                             >
                               <IconMessageSquare size={12} />
                               <span>{msg.escalating ? "Sending…" : "Request developer help"}</span>

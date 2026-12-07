@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useConfirm } from "./ConfirmDialog";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import type { SiteSummary } from "../lib/types";
@@ -573,6 +574,7 @@ export function WebsiteAssetLibrary({
 }) {
   const access = useWebsiteAccess(siteId);
   const { status: tierStatus } = useWebsiteTierStatus(siteId);
+  const [confirmDialog, askConfirm] = useConfirm();
   const [activeTab, setActiveTab] = useState<"page" | "library">(capturedImages.length > 0 ? "page" : "library");
   const [candidate, setCandidate] = useState<{ url: string; alt: string; preview: string } | null>(null);
   const [replacingTarget, setReplacingTarget] = useState<CapturedHtmlImage | null>(null);
@@ -689,6 +691,7 @@ export function WebsiteAssetLibrary({
 
   return (
     <div className="space-y-4">
+      {confirmDialog}
       <WebsiteTierStatusBanner
         siteId={siteId}
         compact
@@ -983,7 +986,14 @@ export function WebsiteAssetLibrary({
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          deleteAsset.mutate(asset.id);
+                          // The server refuses a file a draft or a live hosted page still uses, and says which;
+                          // this asks first, because a deleted file cannot be brought back.
+                          void askConfirm({
+                            title: `Delete ${asset.filename || "this file"}?`,
+                            body: "It is removed from your media library for good and its storage is freed. If a page still uses it, it is not deleted and you are told where it is used.",
+                            confirmLabel: "Delete file",
+                            tone: "danger",
+                          }).then((ok) => { if (ok) deleteAsset.mutate(asset.id); });
                         }}
                         className="flex-1 rounded-lg px-2 py-1 text-center text-xs font-medium text-muted hover:bg-danger/10 hover:text-danger-text transition"
                         title="Delete from Media Library and free storage"
