@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "../lib/api";
@@ -94,6 +94,38 @@ export function WebsiteWelcomeFlow() {
   const [wpPassword, setWpPassword] = useState("");
   const [wpAddress, setWpAddress] = useState("");
 
+  // The answers so far, kept in this browser until the website exists, so a
+  // reload or a lost connection does not send somebody back to the first
+  // question. Never the WordPress password, nor an uploaded file.
+  const draftKey = `website-welcome-draft:${user?.id ?? "anonymous"}`;
+  const restored = useRef(false);
+  useEffect(() => {
+    if (restored.current || !user?.id) return;
+    restored.current = true;
+    try {
+      const saved = JSON.parse(localStorage.getItem(draftKey) ?? "null") as Record<string, unknown> | null;
+      if (!saved) return;
+      if (typeof saved.name === "string") setName(saved.name);
+      if (typeof saved.purpose === "string") setPurpose(saved.purpose as Purpose);
+      if (typeof saved.follow === "string") setFollow(saved.follow);
+      if (saved.hasSite === "yes" || saved.hasSite === "no") setHasSite(saved.hasSite);
+      if (typeof saved.address === "string") setAddress(saved.address);
+      if (typeof saved.method === "string" && saved.method !== "upload") setMethod(saved.method as Method);
+      if (typeof saved.phone === "string") setPhone(saved.phone);
+      if (typeof saved.notes === "string") setNotes(saved.notes);
+      if (typeof saved.repoInput === "string") setRepoInput(saved.repoInput);
+      if (typeof saved.wpUser === "string") setWpUser(saved.wpUser);
+      if (typeof saved.wpAddress === "string") setWpAddress(saved.wpAddress);
+      // Back to the method step at most: a later step depends on things
+      // (a file, a checked password) that were not kept.
+      if (typeof saved.step === "number") setStep(Math.min(saved.step, 1));
+    } catch { /* A broken copy is ignored. */ }
+  }, [user?.id, draftKey]);
+  useEffect(() => {
+    if (!restored.current || created) return;
+    try { localStorage.setItem(draftKey, JSON.stringify({ step, name, purpose, follow, hasSite, address, method, phone, notes, repoInput, wpUser, wpAddress })); } catch { /* Optional. */ }
+  }, [draftKey, created, step, name, purpose, follow, hasSite, address, method, phone, notes, repoInput, wpUser, wpAddress]);
+
   const views: View[] = ["details", "method", ...(method === "github" ? (["github"] as const) : []), "heard", "build"];
   const view = views[Math.min(step, views.length - 1)];
   const goTo = (target: View) => setStep(views.indexOf(target));
@@ -145,6 +177,7 @@ export function WebsiteWelcomeFlow() {
       }),
     onSuccess: async (result) => {
       setCreated(result);
+      try { localStorage.removeItem(draftKey); } catch { /* Optional. */ }
       await qc.invalidateQueries({ queryKey: ["website"] });
       notifyTierStatusChanged();
       updateUiState({ welcome: { status: "done", at: new Date().toISOString(), purpose: purpose ?? undefined, heardFrom: heard ?? undefined } });
@@ -317,15 +350,26 @@ export function WebsiteWelcomeFlow() {
           {view === "method" && (
             <section className="ob-view">
               <h2>How would you like to start?</h2>
-              <p className="ob-lead">You can change any of it later in the editor.</p>
+              <p className="ob-lead">You can change any of it later. None of these changes your live website: what you edit stays a private draft until you publish.</p>
               <div className="ob-fld">
                 <div className="ob-cards list" role="radiogroup" aria-label="How would you like to start?">
                   {([
-                    ["template", "Start from a ready-made page", `A ${templateLabel(templateKey)} page with “${shownName}” on it, ready to change`, "Recommended"],
-                    ["upload", "Upload the page you already have", "An .html file, or a .zip with its pictures", ""],
-                    ["github", "Connect a GitHub repository", "For a site whose code lives on GitHub", ""],
-                    ["wordpress", "Connect a WordPress website", "Edit your pages here, publish straight back into WordPress", ""],
-                    ["team", "Have our team set it up", "Leave your number and we do the rest", ""],
+                    // Plain-language routes first; the one that needs a developer's
+                    // vocabulary is last and says who it is for.
+                    ...(hasSite === "yes"
+                      ? ([
+                          ["wordpress", "My website runs on WordPress", "Edit your pages here, publish straight back into WordPress", "Most common"],
+                          ["team", "Have our team set it up", "Leave your number and we connect your existing website for you", ""],
+                          ["upload", "Upload the page you already have", "An .html file, or a .zip with its pictures", ""],
+                          ["template", "Start again from a ready-made page", `A ${templateLabel(templateKey)} page with “${shownName}” on it, ready to change`, ""],
+                        ] as const)
+                      : ([
+                          ["template", "Start from a ready-made page", `A ${templateLabel(templateKey)} page with “${shownName}” on it, ready to change`, "Recommended"],
+                          ["team", "Have our team set it up", "Leave your number and we do the rest", ""],
+                          ["upload", "Upload a page you already have", "An .html file, or a .zip with its pictures", ""],
+                          ["wordpress", "Connect a WordPress website", "Edit your pages here, publish straight back into WordPress", ""],
+                        ] as const)),
+                    ["github", "For developers: connect a GitHub repository", "Your website's code lives on GitHub and publishing commits to it", ""],
                   ] as const).map(([key, title, sub, tag]) => (
                     <button key={key} type="button" role="radio" aria-checked={method === key} className={`ob-card${method === key ? " on" : ""}`} onClick={() => setMethod(key)}>
                       <div className="ob-ic">{METHOD_ICON[key]}</div>
@@ -487,6 +531,12 @@ export function WebsiteWelcomeFlow() {
                     {createSite.isError && (
                       <button type="button" className="ob-ghost" onClick={() => { createSite.reset(); setStep(1); }}>Go back and change it</button>
                     )}
+                    {created && requestHelp.isError && (
+                      <button type="button" className="ob-ghost" disabled={requestHelp.isPending} onClick={() => requestHelp.mutate(created.id)}>Send the request again</button>
+                    )}
+                    {created && readRepository.isError && (
+                      <button type="button" className="ob-ghost" disabled={readRepository.isPending} onClick={() => readRepository.mutate(created.id)}>Read the repository again</button>
+                    )}
                   </div>
                 )}
                 {finished && created && (
@@ -501,7 +551,7 @@ export function WebsiteWelcomeFlow() {
                       <p>{help.message} Meanwhile there's a starter page to explore — nothing is public until you publish.</p>
                     ) : (
                       <>
-                        <p>Your website is ready. Here's what you have:</p>
+                        <p>{firstPageId ? "Your website is ready to edit. Here's what you have:" : "Your website was created, but no page could be opened in it yet. Open your website to try reading its pages again."}</p>
                         <ul>
                           <li>{method === "upload" ? "Your page, with its pictures in your media library" : "A first page with your name and placeholder words"}</li>
                           <li>A private draft — nothing is public until you publish</li>
@@ -515,7 +565,7 @@ export function WebsiteWelcomeFlow() {
               </div>
               {finished && created && (
                 <div className="ob-explore">
-                  <b>Your website is ready</b>
+                  <b>{firstPageId ? "Your website is ready to edit" : method === "team" ? "Your request is in" : "Your website is set up, with no page to edit yet"}</b>
                   <div className="ob-row">
                     {method === "team" && help?.paymentUrl && <a className="ob-ghost" href={help.paymentUrl} target="_blank" rel="noreferrer">Pay {price.data?.display ?? "now"}</a>}
                     <button type="button" className="ob-small-cta" onClick={openEditor}>
