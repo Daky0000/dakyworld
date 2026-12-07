@@ -42,7 +42,7 @@ reverse any of them.
 | 3.1 | Prevent draft overwrites | **Built** | `SitePage.draftRevision`, `routes/website.ts`, `ConflictDialog` |
 | 3.2 | Cache repository reads | **Built** | `services/website/sourceCache.ts` |
 | 3.3 | Fix route scoping | **Built** (hook in place) | `assertSiteAccess` in `routes/website.ts` |
-| 3.4 | One-click rollback | **Built** | `GET/POST /pages/:id/versions/:vid/diff|publish`, `WebsiteVersions.tsx` |
+| 3.4 | Rollback (asks once, Dec 2026) | **Built** | `GET/POST /pages/:id/versions/:vid/diff|publish`, `WebsiteVersions.tsx` |
 | 3.5 | Human-readable change summaries | **Built** | `describeChanges`, `categoriseChanges` |
 | 4.1 | Stage 1 — text and links | **Built** | the editor as it stands |
 | 4.2 | Stage 2 — image management | **Skeleton** | `WebsiteAssets.tsx`, below |

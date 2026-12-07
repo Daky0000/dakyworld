@@ -2311,3 +2311,21 @@ Neither addition calls a model.
 `checks/websiteAgentSkills.ts` (47, no database) holds the picks, the profile
 against a French WordPress/Elementor fixture and this repository's own home
 page, and the page roles.
+
+## Publish asks once, Ask to publish, role split (7 Dec 2026)
+
+- **Publish opens `PublishConfirm` and no longer publishes on one click** (reverses
+  17 Oct 2026). Every editor confirmation goes through `ConfirmDialog`/`useConfirm`;
+  do not reintroduce `window.confirm`. Its initial focus target is a
+  `[data-autofocus] button` because `Button` does not pass `data-*` through.
+- **Ask to publish** is `services/websitePublishRequests.ts`, stored as
+  `SiteAuditEvent` kinds (`PUBLISH_REQUESTED`, `PUBLISH_REQUEST_ANSWERED`,
+  `CUSTOMER_FEEDBACK`), not a table. An approval is advice, never a gate.
+- **`members` is MANAGER-only and now covers erase and form messages.** DEVELOPER
+  lost both. SEO routes that publish check `publish` inside the handler, because
+  the gate classifies by path and cannot see `publishNow` in a body.
+- **Body limit depends on the action**: `view` routes parse 1 MB, the rest keep
+  the large limit uploads need.
+- Ui-state checklist effects must sit above the editor's `if (!page.data) return
+  null` or the hooks order breaks.
+- Detail: `server/docs/website-editor.md` § "Before a publish, and who may press it".
