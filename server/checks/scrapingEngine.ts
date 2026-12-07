@@ -113,6 +113,9 @@ const ok = (label: string) => {
   assert.notEqual(a.city, b.city);
   assert.notEqual(a.search, b.search);
   ok("ten markets of six countries, each with cities; rotation walks countries, cities and searches in turn");
+  assert.equal(DEFAULT_STATE.dailyAt, "06:00");
+  assert.deepEqual(DEFAULT_STATE.daily, TARGET_MARKETS.map((m) => m.key));
+  ok("every market runs by itself at 06:00 unless switched off");
 }
 
 // --- 2. Fallback policy -----------------------------------------------------------

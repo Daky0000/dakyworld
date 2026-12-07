@@ -150,11 +150,19 @@ export interface MarketState {
   /** market → local date of its last daily run. */
   lastDaily: Record<string, string>;
   history: MarketHistoryEntry[];
+  /** Which defaults this state has had applied; see `parseState`. */
+  version?: number;
 }
 
+/**
+ * Version 2 (8 Dec 2026): the Owner asked for every market to run by itself
+ * at 06:00, with Run now on each card for any other time.
+ */
+const STATE_VERSION = 2;
+
 export const DEFAULT_STATE: MarketState = {
-  daily: [],
-  dailyAt: "07:00",
+  daily: TARGET_MARKETS.map((m) => m.key),
+  dailyAt: "06:00",
   dailyCountries: 1,
   perSearch: 25,
   readWebsites: true,
@@ -162,6 +170,7 @@ export const DEFAULT_STATE: MarketState = {
   cursor: {},
   lastDaily: {},
   history: [],
+  version: STATE_VERSION,
 };
 
 export class TargetMarketError extends Error {}
@@ -191,7 +200,15 @@ function parseState(raw: string | null | undefined): MarketState {
   if (!raw) return { ...DEFAULT_STATE };
   try {
     const parsed = JSON.parse(raw) as Partial<MarketState>;
-    return { ...DEFAULT_STATE, ...parsed };
+    const state = { ...DEFAULT_STATE, ...parsed };
+    // A state saved before version 2 had every market off and 07:00. Move it
+    // to the new defaults once; after that the Owner's switches are kept.
+    if ((parsed.version ?? 1) < 2) {
+      state.daily = TARGET_MARKETS.map((m) => m.key);
+      state.dailyAt = "06:00";
+      state.version = STATE_VERSION;
+    }
+    return state;
   } catch {
     return { ...DEFAULT_STATE };
   }

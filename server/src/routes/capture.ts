@@ -422,6 +422,18 @@ const targetRunInput = z.object({
   country: z.string().min(1).max(80).default("next"),
 });
 
+/** Run now on every card at once: the next country of each market. */
+captureRouter.post("/target-markets/run-all", async (_req, res, next) => {
+  try {
+    const queued = [];
+    for (const market of TARGET_MARKETS) queued.push(...(await enqueue(market.key, "next", "MANUAL")));
+    const started = await drainQueue();
+    res.json({ queued, started });
+  } catch (err) {
+    next(err);
+  }
+});
+
 captureRouter.post("/target-markets/run", async (req, res, next) => {
   try {
     const body = targetRunInput.parse(req.body);

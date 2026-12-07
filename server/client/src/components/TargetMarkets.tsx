@@ -70,6 +70,7 @@ function MarketCard({
   market,
   counts,
   daily,
+  dailyAt,
   waiting,
   running,
   last,
@@ -80,6 +81,7 @@ function MarketCard({
   market: Market;
   counts: Record<string, { leads: number; listId: string | null }>;
   daily: boolean;
+  dailyAt: string;
   waiting: string[];
   running: boolean;
   last: HistoryEntry | undefined;
@@ -141,12 +143,12 @@ function MarketCard({
           <option value="all">All {market.countries.length} countries</option>
         </select>
         <Button variant="accent" onClick={() => onRun(country)} disabled={pending}>
-          Find leads
+          Run now
         </Button>
       </div>
 
       <div className="mt-3 flex items-center justify-between gap-2 border-t border-line/60 pt-3">
-        <Toggle checked={daily} onChange={onDaily} label="Every day" />
+        <Toggle checked={daily} onChange={onDaily} label={`Every day at ${dailyAt}`} />
         <span className="text-right text-[11px] text-muted">
           {running ? (
             <span className="text-ink">Searching now…</span>
@@ -186,14 +188,16 @@ export function TargetMarkets() {
   };
 
   const run = useMutation({
-    mutationFn: (body: { market: string; country: string }) =>
-      api.post<{ queued: Array<{ country: string }>; started: HistoryEntry[] }>("/capture/target-markets/run", body),
+    mutationFn: (body: { market: string; country: string } | "all") =>
+      body === "all"
+        ? api.post<{ queued: Array<{ country: string }>; started: HistoryEntry[] }>("/capture/target-markets/run-all")
+        : api.post<{ queued: Array<{ country: string }>; started: HistoryEntry[] }>("/capture/target-markets/run", body),
     onSuccess: (res) => {
       const started = res.started.map((s) => `${s.search} in ${s.city}, ${short(s.country)}`);
       const waiting = res.queued.length - res.started.length;
       setMessage(
         res.queued.length === 0
-          ? "That search is already waiting its turn."
+          ? "Already waiting their turn — they'll start as soon as a slot is free."
           : [
               started.length ? `Started: ${started.join("; ")}.` : "",
               waiting > 0 ? `${waiting} more will start as soon as a capture slot is free.` : "",
@@ -245,13 +249,17 @@ export function TargetMarkets() {
         <div>
           <h2 className="font-display text-lg font-medium text-ink">Target markets</h2>
           <p className="mt-1 max-w-2xl text-sm text-muted">
-            The ten industries we sell to, each in its six countries. "Find leads" searches the next country in turn — a new city
-            and a new search each time — or the one you choose. Every market and country fills its own list.
+            The ten industries we sell to, each in its six countries. Every card runs by itself each day at {settings.dailyAt};
+            press "Run now" on any card to search straight away — the next country in turn, a new city and a new search each
+            time, or the country you choose. Every market and country fills its own list.
           </p>
         </div>
         <div className="flex items-center gap-2">
           <span className="font-mono text-xs text-ink">{totalLeads.toLocaleString()} leads</span>
           <Badge tone="positive">Free</Badge>
+          <Button variant="accent" onClick={() => run.mutate("all")} disabled={run.isPending}>
+            {run.isPending ? "Starting…" : "Run all now"}
+          </Button>
         </div>
       </div>
 
@@ -279,6 +287,7 @@ export function TargetMarkets() {
             market={market}
             counts={data.counts[market.key] ?? {}}
             daily={settings.daily.includes(market.key)}
+            dailyAt={settings.dailyAt}
             waiting={data.queue.filter((q) => q.market === market.key).map((q) => q.country)}
             running={data.running.some((r) => r.name.startsWith(`Target markets · ${market.label} · `))}
             last={data.history.find((h) => h.market === market.key)}
