@@ -2364,8 +2364,13 @@ page, and the page roles.
   `services/website/handTool.ts` instead does what those scripts would for the
   widgets it recognises (ARIA disclosures/tabs, Bootstrap, Elementor, WP
   sub-menus, Swiper/Slick/Splide/Owl/Glide/Flickity/Bootstrap carousels, a
+  site's own hand-built slider recognised by shape (`shaped()`), a
   sideways-scrolling strip) and reports anything else (`hand`, `handled:false`)
-  so the editor offers Preview.
+  so the editor offers Preview. `shaped()` needs the slides to be *alike*
+  (one tag and a shared class) and never a row of buttons: without that, on
+  the Africon page it moved the dots and slid the box holding the strip and
+  its footer, and still answered "handled". Test a new recogniser on the real
+  page with JS off, not only on fixtures.
 - **It changes attributes only, and records each one's value before.** Forced
   visibility and track offsets go in one stylesheet keyed by
   `data-dw-hand-id`, never inline style. Escape replays the record backwards
