@@ -184,6 +184,39 @@ class EngineTests(unittest.TestCase):
             if key:
                 os.environ["GOOGLE_MAPS_API_KEY"] = key
 
+    def test_osm_filters_map_trades_and_fall_back_to_name(self):
+        tags, how = engine.osm_filters("Dentists")
+        self.assertEqual(how, "tags")
+        self.assertIn("amenity=dentist", tags)
+        tags, how = engine.osm_filters("tile makers ltd")
+        self.assertEqual((tags, how), (['name~"tile makers",i'], "name"))
+        # Quotes cannot break out of the Overpass string.
+        tags, _ = engine.osm_filters('x"];out;')
+        self.assertNotIn('"]', tags[0][6:-3])
+
+    def test_osm_rows_from_overpass_elements(self):
+        payload = {"elements": [
+            {"type": "node", "id": 1, "tags": {"name": "No Contact", "amenity": "dentist"}},
+            {"type": "way", "id": 2, "tags": {"name": "Bright Smile", "amenity": "dentist",
+                                             "website": "brightsmile.example", "phone": "+233 30 000 0000;x",
+                                             "email": "Hello@BrightSmile.example"}},
+            {"type": "node", "id": 3, "tags": {"name": "Bright Smile", "amenity": "dentist"}},
+        ]}
+        orig_area, orig_json = engine._osm_area, engine._https_json
+        engine._osm_area = lambda loc: ("area(id:3600000001)->.a;", {"display_name": "Accra"}, "")
+        engine._https_json = lambda *a, **k: (200, payload)
+        try:
+            res = engine.cmd_discover_osm("dentist", "Accra", 10)
+        finally:
+            engine._osm_area, engine._https_json = orig_area, orig_json
+        self.assertEqual(res["status"], "success")
+        places = res["data"]["places"]
+        self.assertEqual([p["name"] for p in places], ["Bright Smile", "No Contact"])
+        self.assertEqual(places[0]["website"], "https://brightsmile.example")
+        self.assertEqual(places[0]["phone"], "+233 30 000 0000")
+        self.assertEqual(places[0]["email"], "hello@brightsmile.example")
+        self.assertEqual(places[0]["place_id"], "osm:way/2")
+
 
 if __name__ == "__main__":
     unittest.main()

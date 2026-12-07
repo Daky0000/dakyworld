@@ -29,6 +29,7 @@ import {
   narrowInput,
   runContactsJob,
   runDiscoverJob,
+  stripEngineKeys,
   type EngineJobResult,
   type TargetOutcome,
 } from "./scraping/providerRouter.js";
@@ -315,6 +316,8 @@ async function startApifyForRun(
   options: { recordInput?: boolean; engineFoundSome?: boolean } = {},
 ): Promise<ScraperRun> {
   try {
+    // The OS's own routing markers mean nothing to an actor.
+    input = stripEngineKeys(input);
     const schema = await getActorSchema(source.actorId);
     const proxy = proxyInput(config, schema, input);
     const proxyField = proxy?.field ?? null;

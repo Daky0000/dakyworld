@@ -426,6 +426,7 @@ def cmd_health() -> dict:
         "engine_version": ENGINE_VERSION,
         "playwright": sync_playwright is not None,
         "places_api_key": bool(os.environ.get("GOOGLE_MAPS_API_KEY")),
+        "discovery_sources": ["osm"] + (["places"] if os.environ.get("GOOGLE_MAPS_API_KEY") else []),
         "commands": ["discover", "contacts", "links", "screenshot", "seo", "social", "health"],
     })
 
@@ -521,6 +522,268 @@ def cmd_discover(query: str, location: str, out: str | None, max_results: int, w
             writer.writerows(rows)
         data_out["csv"] = os.path.abspath(out_path)
     return result("success", data_out)
+
+
+# ---- OpenStreetMap discovery (free, no key) -------------------------------------
+NOMINATIM_HOST = "nominatim.openstreetmap.org"
+# The main instance and two public mirrors. The main one is often at capacity
+# (429/502) and recovers within seconds; the mirrors sometimes answer 200 with
+# an error page instead of data. So the main one is asked again between them.
+OVERPASS_HOSTS = ["overpass-api.de", "overpass.private.coffee", "overpass-api.de",
+                  "overpass.kumi.systems", "overpass-api.de"]
+# Plain-language trades mapped to OpenStreetMap tags. Anything not listed is
+# searched by name across business-like objects instead.
+OSM_TRADES: dict[str, list[str]] = {
+    "dentist": ['amenity=dentist', 'healthcare=dentist'],
+    "dental": ['amenity=dentist', 'healthcare=dentist'],
+    "clinic": ['amenity=clinic', 'healthcare=clinic', 'amenity=doctors'],
+    "doctor": ['amenity=doctors', 'healthcare=doctor'],
+    "hospital": ['amenity=hospital'],
+    "pharmacy": ['amenity=pharmacy', 'healthcare=pharmacy'],
+    "optician": ['shop=optician'],
+    "physiotherap": ['healthcare=physiotherapist'],
+    "veterinar": ['amenity=veterinary'],
+    "lab": ['healthcare=laboratory'],
+    "restaurant": ['amenity=restaurant'],
+    "cafe": ['amenity=cafe'],
+    "bar": ['amenity=bar', 'amenity=pub'],
+    "fast food": ['amenity=fast_food'],
+    "bakery": ['shop=bakery'],
+    "hotel": ['tourism=hotel'],
+    "guest house": ['tourism=guest_house'],
+    "lodge": ['tourism=guest_house', 'tourism=hotel'],
+    "school": ['amenity=school'],
+    "college": ['amenity=college'],
+    "university": ['amenity=university'],
+    "kindergarten": ['amenity=kindergarten'],
+    "driving school": ['amenity=driving_school'],
+    "gym": ['leisure=fitness_centre'],
+    "fitness": ['leisure=fitness_centre'],
+    "spa": ['leisure=spa', 'shop=beauty'],
+    "salon": ['shop=hairdresser', 'shop=beauty'],
+    "barber": ['shop=hairdresser'],
+    "beauty": ['shop=beauty', 'shop=cosmetics'],
+    "lawyer": ['office=lawyer'],
+    "law firm": ['office=lawyer'],
+    "accountant": ['office=accountant'],
+    "accounting": ['office=accountant'],
+    "insurance": ['office=insurance'],
+    "estate agent": ['office=estate_agent'],
+    "real estate": ['office=estate_agent'],
+    "architect": ['office=architect'],
+    "consult": ['office=consulting'],
+    "travel agen": ['shop=travel_agency', 'office=travel_agent'],
+    "logistic": ['office=logistics'],
+    "courier": ['office=courier', 'amenity=courier'],
+    "ngo": ['office=ngo'],
+    "it ": ['office=it'],
+    "software": ['office=it', 'office=company'],
+    "plumb": ['craft=plumber'],
+    "electrician": ['craft=electrician'],
+    "carpenter": ['craft=carpenter'],
+    "tailor": ['craft=tailor', 'shop=tailor'],
+    "printing": ['craft=printer', 'shop=copyshop'],
+    "car repair": ['shop=car_repair'],
+    "mechanic": ['shop=car_repair'],
+    "car dealer": ['shop=car'],
+    "car wash": ['amenity=car_wash'],
+    "fuel": ['amenity=fuel'],
+    "supermarket": ['shop=supermarket'],
+    "hardware": ['shop=hardware', 'shop=doityourself'],
+    "furniture": ['shop=furniture'],
+    "electronics": ['shop=electronics', 'shop=mobile_phone'],
+    "phone shop": ['shop=mobile_phone'],
+    "clothes": ['shop=clothes'],
+    "fashion": ['shop=clothes', 'shop=boutique'],
+    "boutique": ['shop=boutique'],
+    "shoe": ['shop=shoes'],
+    "jewel": ['shop=jewelry'],
+    "florist": ['shop=florist'],
+    "event": ['amenity=events_venue', 'amenity=conference_centre'],
+    "church": ['amenity=place_of_worship'],
+    "bank": ['amenity=bank'],
+    "microfinance": ['amenity=bank', 'office=financial'],
+    "photograph": ['shop=photo', 'craft=photographer'],
+    "car rental": ['amenity=car_rental'],
+    "laundry": ['shop=laundry', 'shop=dry_cleaning'],
+    "construction": ['office=construction_company', 'craft=builder'],
+    "web design": ['office=it', 'office=advertising_agency'],
+    "web develop": ['office=it'],
+    "digital agenc": ['office=advertising_agency', 'office=it'],
+    "marketing": ['office=advertising_agency', 'office=marketing'],
+    "advertis": ['office=advertising_agency'],
+    "branding": ['office=advertising_agency', 'craft=signmaker'],
+    "recruit": ['office=employment_agency'],
+    "telecom": ['office=telecommunication'],
+    "shipping": ['office=logistics', 'office=courier'],
+}
+# Words that say nothing about the trade, dropped before a name search.
+GENERIC_WORDS = {"agency", "agencies", "company", "companies", "services", "service", "business",
+                 "businesses", "ltd", "limited", "shop", "shops", "store", "stores", "firm", "firms",
+                 "the", "and", "of", "in", "near", "best", "top", "local"}
+BUSINESS_KEYS = ["shop", "amenity", "office", "craft", "healthcare", "tourism", "leisure"]
+
+
+def _https_json(host: str, method: str, path: str, body: bytes | None = None,
+                headers: dict | None = None, timeout: int = 60) -> tuple[int, object]:
+    conn = http.client.HTTPSConnection(host, 443, timeout=timeout, context=tls_context())
+    try:
+        conn.request(method, path, body=body, headers={"User-Agent": USER_AGENT, "Accept": "application/json",
+                                                      **(headers or {})})
+        resp = conn.getresponse()
+        raw = resp.read(8 * MAX_BYTES).decode("utf-8", errors="replace")
+        try:
+            return resp.status, json.loads(raw)
+        except ValueError:
+            return resp.status, raw[:300]
+    finally:
+        conn.close()
+
+
+def osm_filters(query: str) -> tuple[list[str], str]:
+    """Tag filters for a trade, and how they were chosen ("tags" or "name")."""
+    q = f" {query.lower().strip()} "
+    found: list[str] = []
+    for word, tags in OSM_TRADES.items():
+        if word in q or (word.endswith("s") is False and f"{word}s" in q):
+            for tag in tags:
+                if tag not in found:
+                    found.append(tag)
+    if found:
+        return found, "tags"
+    words = [w for w in re.sub(r"[^\w\s-]", " ", query.lower()).split() if w not in GENERIC_WORDS]
+    term = " ".join(words)[:60] or re.sub(r"[^\w\s-]", "", query.strip())[:60] or query[:60]
+    return [f'{k}~"{term}",i' for k in ("name",)], "name"
+
+
+def _osm_area(location: str) -> tuple[str | None, dict | None, str]:
+    """Overpass area clause for a place name, via Nominatim. Returns (clause, place, error)."""
+    from urllib.parse import urlencode
+    path = "/search?" + urlencode({"q": location, "format": "jsonv2", "limit": 1, "addressdetails": 0})
+    try:
+        status, data = _https_json(NOMINATIM_HOST, "GET", path, timeout=30)
+    except (OSError, http.client.HTTPException) as e:
+        return None, None, f"request_failed: {type(e).__name__}"
+    if status != 200 or not isinstance(data, list):
+        return None, None, f"nominatim_http_{status}"
+    if not data:
+        return None, None, "location_not_found"
+    place = data[0]
+    osm_type, osm_id = place.get("osm_type"), int(place.get("osm_id", 0))
+    if osm_type == "relation":
+        return f"area(id:{3600000000 + osm_id})->.a;", place, ""
+    if osm_type == "way":
+        return f"area(id:{2400000000 + osm_id})->.a;", place, ""
+    # A town mapped as a single point: search a radius round it instead.
+    return f"__around__:{place.get('lat')},{place.get('lon')}", place, ""
+
+
+def cmd_discover_osm(query: str, location: str, max_results: int) -> dict:
+    max_results = max(1, min(max_results, PLACES_MAX_RESULTS))
+    area, place, err = _osm_area(location) if location else (None, None, "location_missing")
+    if err:
+        kind = "permanent_failure" if err in ("location_not_found", "location_missing") else "retryable_failure"
+        return result(kind, errors=[{"reason": err, "detail": f"Could not place {location!r} on the map."}])
+    filters, how = osm_filters(query)
+    if area.startswith("__around__:"):
+        latlon = area.split(":", 1)[1]
+        scope, prelude = f"(around:12000,{latlon})", ""
+    else:
+        scope, prelude = "(area.a)", area
+    parts = []
+    for f in filters:
+        if how == "name":
+            for key in BUSINESS_KEYS:
+                parts.append(f'nwr[{key}][{f}]{scope};')
+        else:
+            k, v = f.split("=", 1)
+            parts.append(f'nwr["{k}"="{v}"]["name"]{scope};')
+    ql = f"[out:json][timeout:55];{prelude}({''.join(parts)});out center tags {max_results * 4};"
+    body = ("data=" + __import__("urllib.parse").parse.quote(ql)).encode()
+    status, data = None, None
+    for attempt, host in enumerate(OVERPASS_HOSTS):
+        try:
+            status, data = _https_json(host, "POST", "/api/interpreter", body=body,
+                                       headers={"Content-Type": "application/x-www-form-urlencoded"}, timeout=70)
+        except (OSError, http.client.HTTPException) as e:
+            status, data = None, f"request_failed: {type(e).__name__}"
+        if status == 200 and isinstance(data, dict) and "runtime error" not in str(data.get("remark", "")):
+            break
+        if isinstance(data, dict):
+            status, data = 503, str(data.get("remark", ""))[:200]
+        if attempt == len(OVERPASS_HOSTS) - 1:
+            break
+        time.sleep(min(10.0, 2.0 * (2 ** attempt)) + random.uniform(0, 0.5))
+    if status is None:
+        return result("retryable_failure", errors=[{"reason": str(data)}])
+    if status == 429 or status >= 500 or not isinstance(data, dict):
+        return result("retryable_failure", errors=[{"reason": f"overpass_http_{status}", "detail": str(data)[:200]}])
+    if status != 200:
+        return result("permanent_failure", errors=[{"reason": f"overpass_http_{status}", "detail": str(data)[:200]}])
+
+    rows, seen = [], set()
+    for el in data.get("elements", []):
+        tags = el.get("tags", {})
+        name = tags.get("name", "").strip()
+        if not name:
+            continue
+        key = (name.lower(), tags.get("addr:street", "").lower())
+        if key in seen:
+            continue
+        seen.add(key)
+        street = " ".join(x for x in [tags.get("addr:housenumber", ""), tags.get("addr:street", "")] if x).strip()
+        city = tags.get("addr:city", "")
+        category = next((tags[k].replace("_", " ") for k in BUSINESS_KEYS if tags.get(k)), "")
+        website = tags.get("website") or tags.get("contact:website") or tags.get("url") or ""
+        phone = (tags.get("phone") or tags.get("contact:phone") or tags.get("contact:mobile") or "").split(";")[0].strip()
+        email = (tags.get("email") or tags.get("contact:email") or "").split(";")[0].strip().lower()
+        rows.append({
+            "name": name,
+            "address": ", ".join(x for x in [street, city] if x),
+            "city": city,
+            "region": tags.get("addr:state", ""),
+            "country_code": (tags.get("addr:country") or "").upper(),
+            "website": website if website.startswith(("http://", "https://")) or not website else "https://" + website,
+            "phone": phone,
+            "email": email if clean_email(email) else "",
+            "category": category,
+            "rating": "",
+            "review_count": "",
+            "status": "OPERATIONAL" if not tags.get("disused") else "CLOSED_PERMANENTLY",
+            "permanently_closed": bool(tags.get("disused")),
+            "temporarily_closed": False,
+            "google_maps_url": f"https://www.openstreetmap.org/{el.get('type')}/{el.get('id')}",
+            "place_id": f"osm:{el.get('type')}/{el.get('id')}",
+        })
+    # The ones a person can actually be reached through come first.
+    rows.sort(key=lambda r: (not r["website"], not r["phone"], not r["email"]))
+    rows = rows[:max_results]
+    return result("success", {
+        "query": query, "location": location, "count": len(rows), "places": rows,
+        "source": "openstreetmap", "matched_by": how, "filters": filters,
+        "resolved_location": (place or {}).get("display_name", location),
+        "attribution": "© OpenStreetMap contributors (ODbL)",
+    })
+
+
+def cmd_discover_any(query: str, location: str, out: str | None, max_results: int, write_csv: bool,
+                     source: str) -> dict:
+    """auto: Google Places when a key is set, otherwise OpenStreetMap."""
+    use = source
+    if source == "auto":
+        use = "places" if os.environ.get("GOOGLE_MAPS_API_KEY") else "osm"
+    if use == "osm":
+        res = cmd_discover_osm(query, location, max_results)
+        if write_csv and res["status"] == "success":
+            rows = res["data"]["places"]
+            out_path = out or f"discover_{safe_name(query)}_{safe_name(location)}_{datetime.now():%Y%m%d_%H%M%S}.csv"
+            with open(out_path, "w", newline="", encoding="utf-8") as f:
+                writer = csv.DictWriter(f, fieldnames=list(rows[0].keys()) if rows else ["name"])
+                writer.writeheader()
+                writer.writerows(rows)
+            res["data"]["csv"] = os.path.abspath(out_path)
+        return res
+    return cmd_discover(query, location, out, max_results, write_csv)
 
 
 def _contacts_one(url: str, max_pages: int) -> dict:
@@ -808,6 +1071,8 @@ def build_parser() -> argparse.ArgumentParser:
     d.add_argument("--out", help="CSV output path")
     d.add_argument("--max-results", type=int, default=PLACES_MAX_RESULTS)
     d.add_argument("--no-csv", action="store_true", help="Print JSON only; write no file")
+    d.add_argument("--source", choices=["auto", "places", "osm"], default="auto",
+                   help="places = Google Places API (needs a key); osm = OpenStreetMap (free); auto = places if a key is set")
 
     c = sub.add_parser("contacts", help="Find email and phone on business websites")
     c.add_argument("url", nargs="+")
@@ -835,7 +1100,7 @@ def run(argv: list[str]) -> dict:
     if args.command == "health":
         return cmd_health()
     if args.command == "discover":
-        return cmd_discover(args.query, args.location, args.out, args.max_results, not args.no_csv)
+        return cmd_discover_any(args.query, args.location, args.out, args.max_results, not args.no_csv, args.source)
     if args.command == "contacts":
         return cmd_contacts(args.url, max(1, min(args.max_pages, len(CONTACT_PATHS))))
     if args.command == "links":

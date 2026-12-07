@@ -12,6 +12,8 @@ import {
   fallbackDecision,
   narrowInput,
   placeItem,
+  stripEngineKeys,
+  ENGINE_SOURCE_KEY,
 } from "../src/services/scraping/providerRouter.js";
 import { runEngine } from "../src/services/scraping/pythonEngine.js";
 import { screenshotMayFallBack } from "../src/services/scraping/hybridScreenshotService.js";
@@ -70,6 +72,18 @@ const ok = (label: string) => {
   assert.equal(chooseProvider({ actorId: "vdrmota/contact-info-scraper", input: site, engine: allApify, placesKey: true }).provider, "apify");
   assert.equal(chooseProvider({ actorId: "vdrmota/contact-info-scraper", input: site, engine: on, placesKey: true, forced: "apify" }).provider, "apify");
   ok("per-capability, default and per-job operator choices all route to Apify when asked");
+
+  // The free business search: on the engine with no Places key (OpenStreetMap),
+  // even when Maps sources default to Apify — but an explicit Apify still wins.
+  const free = { searchStringsArray: ["dentists"], locationQuery: "Kumasi", [ENGINE_SOURCE_KEY]: "auto" };
+  const maps = "compass/crawler-google-places";
+  assert.equal(chooseProvider({ actorId: maps, input: free, engine: on, placesKey: false }).provider, "python");
+  assert.equal(chooseProvider({ actorId: maps, input: free, engine: allApify, placesKey: false }).provider, "python");
+  assert.equal(chooseProvider({ actorId: maps, input: free, engine: on, placesKey: false, forced: "apify" }).provider, "apify");
+  assert.equal(chooseProvider({ actorId: maps, input: { ...free, placeIds: ["x"] }, engine: on, placesKey: false }).provider, "apify");
+  assert.deepEqual(stripEngineKeys(free), { searchStringsArray: ["dentists"], locationQuery: "Kumasi" });
+  assert.equal(stripEngineKeys(free)[ENGINE_SOURCE_KEY], undefined);
+  ok("the free business search runs on the engine without a Places key, and its marker never reaches Apify");
 }
 
 // --- 2. Fallback policy -----------------------------------------------------------
@@ -160,6 +174,14 @@ const ok = (label: string) => {
   assert.equal(closed.lead?.closed, true);
   ok("a Places row maps exactly as a Maps actor row does, closed businesses included");
 
+  const osm = placeItem({ ...rawPlace, rating: "", review_count: "", place_id: "osm:way/2", email: "hello@acmedental.test" }, "dentists");
+  assert.deepEqual(osm.emails, ["hello@acmedental.test"]);
+  assert.equal(osm.source, "openstreetmap");
+  const mappedOsm = mapRow(osm, { preset: "GOOGLE_MAPS" });
+  assert.equal(mappedOsm.lead?.contactEmail, "hello@acmedental.test");
+  assert.equal(mappedOsm.lead?.externalId, "osm:way/2");
+  ok("an OpenStreetMap row keeps the email the business published on the map");
+
   const contact = contactItem({
     url: "https://acme.test",
     status: "success",
@@ -214,7 +236,7 @@ try {
   assert.equal(noLoopback.status, "blocked", "loopback must be closed unless the test switch is passed");
   ok("SSRF: the metadata address and loopback are refused through the OS's own call");
 
-  const noKey = await runEngine("discover", ["plumbers", "Accra", "--no-csv"]);
+  const noKey = await runEngine("discover", ["plumbers", "Accra", "--no-csv", "--source", "places"]);
   assert.equal(noKey.status, "permanent_failure");
   assert.equal(fallbackDecision(noKey.status, noKey.errors, on).allowed, true);
   ok("discover without a key fails as a configuration fault Apify may cover");

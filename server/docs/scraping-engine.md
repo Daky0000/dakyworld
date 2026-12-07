@@ -219,9 +219,57 @@ engine as good as Apify:
 - A blocked rate under 10%.
 - Median time under 30 s per site.
 
+## 8a. Find businesses: the free search
+
+Lead Sources → Quick capture opens with a **Find businesses** panel. It asks two
+questions, what kind of business and where. Each can be answered in one of three
+ways:
+
+- **Type or pick.** A text box with a list of suggestions.
+- **Let AI decide.** One `callModel` call (job `text`, low effort, a closed
+  schema) told what DakyXTech sells and which searches have already been run.
+- **Surprise me.** A random pick from a curated list, skipping ones already searched.
+
+If the AI cannot answer, the panel says so and the choice falls back to random.
+**Show me the plan** displays the resolved search before anything runs, and
+**Find businesses** runs exactly that plan.
+
+How it runs:
+
+- `POST /api/capture/business-search` (`services/businessSearch.ts`) creates an
+  ad-hoc source. The source uses the Maps actor's id and input, plus one marker,
+  `dakyxEngineSource: "auto"`.
+- `chooseProvider` sees the marker and sends the source to the engine. It does
+  this with or without a Places key, and even when Maps sources default to Apify.
+  An explicit Apify choice still wins.
+- The engine's `discover --source auto` uses Google Places when a key is saved
+  and **OpenStreetMap** otherwise:
+  - Nominatim turns the place name into an area, or into a 12 km radius for a
+    town mapped as a single point.
+  - Overpass finds the businesses. Common trades map to OSM tags; any other
+    phrase is searched by name, with words like "agency" and "ltd" dropped.
+  - Places with a website or phone come first.
+- With **Read their websites** on, each website is then read for an email by the
+  same guarded contacts fetch.
+- On a technical failure the fallback goes to the Google Maps actor, with the
+  marker removed by `stripEngineKeys`. A busy Overpass server is the usual
+  technical failure.
+
+**Overpass reliability.** The main instance (overpass-api.de) is often at
+capacity. When it is, it returns 502 or 429, or hangs. The public mirrors
+sometimes return 200 with an error page ("runtime error: open64"). For both
+reasons the engine asks the main instance three times, with the two mirrors
+in between and backoff between attempts. The router allows 7 minutes for an
+OSM search. If every attempt fails, the run is `retryable_failure`, and the
+panel tells the person to try again in a few minutes. Accra searches (an area)
+were reliable in testing on 7 Dec 2026. Kumasi searches (a point) failed twice
+that day because the main server was busy.
+
+OSM data is ODbL. The panel shows the attribution.
+
 ## 9. Open items and manual steps
 
-1. **Places API key.** Until one is saved, Maps searches stay on Apify. The key
+1. **Places API key.** Until one is saved, scheduled Maps sources stay on Apify. Find businesses uses OpenStreetMap without one. The key
    comes from Google Cloud with the Places API (New) enabled, and is entered in
    Settings → Lead capture → Scraping engine.
 2. **The Apify benchmark on live.** Run Quick capture on about 20 real lead

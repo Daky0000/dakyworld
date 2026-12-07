@@ -3188,7 +3188,7 @@ const PROXY_LABELS: Record<CaptureConfig["proxyMode"], string> = {
 };
 
 const NOTIFY_LABELS: Record<CaptureConfig["notify"], string> = {
-  OFF: "Never email me",
+  OFF: "Never",
   FAILURES: "Only when something goes wrong or a run finds nothing",
   ALL: "After every run",
 };
@@ -3452,9 +3452,9 @@ function CaptureBehaviour({ settings }: { settings: AppSettings }) {
 
         <Group
           title="Being told about it"
-          blurb="Scrapes run at whatever hour the schedule says. A run that fails and a run that quietly files nothing look identical from the Leads page — an empty morning."
+          blurb="Scrapes run at whatever hour the schedule says. A run that fails and a run that quietly files nothing look identical from the Leads page — an empty morning. Run reports go to Slack only, never to email."
         >
-          <Field label="Email me" full>
+          <Field label="Tell me on Slack" full>
             <select
               value={form.notify}
               onChange={(event) => set("notify", event.target.value as CaptureConfig["notify"])}
@@ -3467,16 +3467,8 @@ function CaptureBehaviour({ settings }: { settings: AppSettings }) {
               ))}
             </select>
           </Field>
-          {form.notify !== "OFF" && (
-            <Field label="Send reports to" hint={`Blank uses ${settings.email.fromEmail ?? "the address the app sends from"}.`}>
-              <input
-                type="email"
-                value={form.notifyEmail ?? ""}
-                onChange={(event) => set("notifyEmail", event.target.value || null)}
-                placeholder={settings.email.fromEmail ?? "you@dakyx.com"}
-                className="input"
-              />
-            </Field>
+          {form.notify !== "OFF" && !settings.alerts.configured && (
+            <p className="text-sm text-muted">Slack is not connected yet, so there is nowhere to send these. Connect it under Alerts.</p>
           )}
           <Field label="Keep run history for (days)" hint="0 keeps everything. Captured leads are never deleted.">
             <input

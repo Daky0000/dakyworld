@@ -20,6 +20,14 @@ import type { Prisma } from "@prisma/client";
 import { scrapeContactsLocally } from "../services/scraping/providers/localContactScraper.js";
 import { buildDedupeKey, mapRow, scoreLead } from "../services/leadMapping.js";
 import { registerTags } from "../services/leadTags.js";
+import {
+  BUSINESS_IDEAS,
+  BusinessSearchError,
+  LOCATION_IDEAS,
+  resolveSearch,
+  startBusinessSearch,
+  type ResolvedSearch,
+} from "../services/businessSearch.js";
 
 /**
  * Quick capture: paste a link or say what you want, then confirm.
@@ -307,6 +315,53 @@ captureRouter.post("/run", async (req, res, next) => {
     }
     res.json({ started, failed });
   } catch (err) {
+    next(err);
+  }
+});
+
+// --- Find businesses: the free search on the internal engine -------------------
+
+const pick = z.object({
+  mode: z.enum(["typed", "ai", "random"]),
+  value: z.string().max(120).optional(),
+});
+const businessSearchInput = z.object({
+  business: pick,
+  location: pick,
+  maxResults: z.number().int().min(5).max(60).default(20),
+  readWebsites: z.boolean().default(true),
+  /** Resolve the choices and say what would be searched, without running it. */
+  preview: z.boolean().default(false),
+  /** A preview the person already saw, so "Run" searches exactly that. */
+  resolved: z.object({ business: z.string().min(1).max(80), location: z.string().min(1).max(80) }).optional(),
+});
+
+captureRouter.get("/business-search/options", async (_req, res, next) => {
+  try {
+    const config = await readCaptureConfig();
+    const locations = config.location && !LOCATION_IDEAS.includes(config.location) ? [config.location, ...LOCATION_IDEAS] : LOCATION_IDEAS;
+    res.json({ businesses: BUSINESS_IDEAS, locations, homeMarket: config.location });
+  } catch (err) {
+    next(err);
+  }
+});
+
+captureRouter.post("/business-search", async (req, res, next) => {
+  try {
+    const body = businessSearchInput.parse(req.body);
+    const request = { business: body.business, location: body.location, maxResults: body.maxResults, readWebsites: body.readWebsites };
+    const resolved: ResolvedSearch = body.resolved
+      ? { business: body.resolved.business.trim(), location: body.resolved.location.trim(), how: { business: body.business.mode, location: body.location.mode }, why: null, notes: [] }
+      : await resolveSearch(request);
+    if (body.preview) return res.json({ search: resolved });
+    const { run, search, maxResults } = await startBusinessSearch(request, resolved);
+    res.json({ runId: run.id, status: run.status, search, maxResults });
+  } catch (err) {
+    if (err instanceof BusinessSearchError) return res.status(400).json({ error: err.message });
+    // A budget or concurrency guard is a sentence for the person, not a 500.
+    if (err instanceof Error && /paused|already running|limit|budget/i.test(err.message)) {
+      return res.status(409).json({ error: err.message });
+    }
     next(err);
   }
 });

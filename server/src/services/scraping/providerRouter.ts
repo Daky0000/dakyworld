@@ -29,6 +29,27 @@ export function engineCapabilityFor(actorId: string): EngineCapability | null {
   return ENGINE_ACTORS[actorId.trim().toLowerCase().replace("~", "/")] ?? null;
 }
 
+/**
+ * An input key the OS adds to a Maps-shaped source to say "the free business
+ * search, on the internal engine". Its value is the engine's discovery source:
+ * "auto" (Google Places when a key is saved, OpenStreetMap otherwise),
+ * "places" or "osm". It is never sent to Apify — `stripEngineKeys` removes it.
+ */
+export const ENGINE_SOURCE_KEY = "dakyxEngineSource";
+export type DiscoverySource = "auto" | "places" | "osm";
+
+export function engineSourceOf(input: Record<string, unknown>): DiscoverySource | null {
+  const value = input[ENGINE_SOURCE_KEY];
+  return value === "auto" || value === "places" || value === "osm" ? value : null;
+}
+
+/** The input as an Apify actor should see it: without the OS's own markers. */
+export function stripEngineKeys(input: Record<string, unknown>): Record<string, unknown> {
+  if (!(ENGINE_SOURCE_KEY in input)) return input;
+  const { [ENGINE_SOURCE_KEY]: _drop, ...rest } = input;
+  return rest;
+}
+
 export interface ProviderChoice {
   provider: ScrapeProvider;
   capability: EngineCapability | null;
@@ -70,6 +91,17 @@ export function chooseProvider(args: {
   if (args.forced === "apify") return { provider: "apify", capability, reason: "Apify was chosen for this run." };
   if (!capability) {
     return { provider: "apify", capability: null, reason: `${args.actorId} is an Apify specialist with no internal equivalent.` };
+  }
+  // The free business search was asked for by name: it runs on the engine,
+  // with or without a Places key, whatever the default for Maps sources is.
+  const explicit = capability === "discover" ? engineSourceOf(args.input) : null;
+  if (explicit) {
+    const unsupportedExplicit = inputSupported(capability, args.input);
+    if (unsupportedExplicit) return { provider: "apify", capability, reason: `Apify, because ${unsupportedExplicit}.` };
+    if (explicit === "places" && !args.placesKey) {
+      return { provider: "python", capability, reason: "Internal engine; no Places key, so OpenStreetMap is used." };
+    }
+    return { provider: "python", capability, reason: "Internal engine: the free business search." };
   }
   const configured = args.engine.capabilities[capability] ?? args.engine.defaultProvider;
   if (configured === "apify" && args.forced !== "python") {
@@ -182,6 +214,8 @@ interface EnginePlace {
   temporarily_closed: boolean;
   google_maps_url: string;
   place_id: string;
+  /** OpenStreetMap only: the address a business published on the map. */
+  email?: string;
 }
 
 /** "Home | Acme Plumbing Ltd" → "Acme Plumbing Ltd". Null rather than a guess like "Home". */
@@ -232,8 +266,9 @@ export function placeItem(place: EnginePlace, query: string): Record<string, unk
     url: place.google_maps_url || undefined,
     placeId: place.place_id,
     searchString: query,
+    emails: place.email ? [place.email] : undefined,
     provider: "python",
-    source: "google_places_api",
+    source: place.place_id.startsWith("osm:") ? "openstreetmap" : "google_places_api",
   };
 }
 
@@ -315,6 +350,10 @@ export async function runDiscoverJob(
   options: { signal?: AbortSignal; placesKey: string; maxResults?: number },
 ): Promise<EngineJobResult> {
   const startedAt = Date.now();
+  // A Maps source routed here by the default always has a key ("places"); the
+  // free business search says which source it wants.
+  const asked = engineSourceOf(input);
+  const source: DiscoverySource = asked === "places" && !options.placesKey ? "osm" : (asked ?? "places");
   const { queries, location, perSearch } = discoverTargets(input);
   const items: Record<string, unknown>[] = [];
   const outcomes: TargetOutcome[] = [];
@@ -326,8 +365,10 @@ export async function runDiscoverJob(
     const want = Math.max(1, Math.min(perSearch, budget));
     const res = await runEngine<{ places?: EnginePlace[] }>(
       "discover",
-      [query, location, "--max-results", String(want), "--no-csv"],
-      { timeoutMs: 90_000, signal: options.signal, env: { GOOGLE_MAPS_API_KEY: options.placesKey } },
+      [query, location, "--max-results", String(want), "--no-csv", "--source", source],
+      // OpenStreetMap's public servers queue under load, and the engine waits
+      // and retries across mirrors rather than failing the first busy answer.
+      { timeoutMs: source === "places" ? 90_000 : 7 * 60_000, signal: options.signal, env: { GOOGLE_MAPS_API_KEY: options.placesKey } },
     );
     engineVersion ??= res.engine_version ?? null;
     const places = res.data.places ?? [];

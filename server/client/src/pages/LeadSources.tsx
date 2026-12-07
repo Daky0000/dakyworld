@@ -15,6 +15,7 @@ import type {
 import { BLANK_SOURCE, SourceEditor, type SourceDraft } from "../components/SourceEditor";
 import { Badge, Button, Card, Drawer, EmptyState, PageHeader, RelativeTime, StatusDot } from "../components/ui";
 import { QuickCapture } from "../components/QuickCapture";
+import { BusinessSearch } from "../components/BusinessSearch";
 
 type TabKey = "quick" | "sources" | "runs" | "health";
 
@@ -338,15 +339,26 @@ export function LeadSources() {
       {/* TAB 1: QUICK CAPTURE */}
       {currentTab === "quick" && (
         <div className="space-y-6">
+          <BusinessSearch />
           <QuickCapture />
 
           {/* Quick guide tips */}
           <div className="rounded-2xl border border-line bg-cream/20 p-5">
             <h3 className="font-display text-base font-medium text-ink">How Quick Capture Works</h3>
-            <div className="mt-3 grid gap-4 sm:grid-cols-3">
+            <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <div className="rounded-xl border border-line/60 bg-white p-3.5">
                 <span className="font-sans text-xs font-semibold uppercase tracking-[.06em] text-ink">
-                  1. Paste Any Link
+                  1. Find Businesses (free)
+                </span>
+                <p className="mt-1 text-xs leading-relaxed text-muted">
+                  Choose a kind of business and a place — type them, let the AI decide, or press Surprise me. It runs on
+                  our own engine at no cost, then reads each site for an email.
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-line/60 bg-white p-3.5">
+                <span className="font-sans text-xs font-semibold uppercase tracking-[.06em] text-ink">
+                  2. Paste Any Link
                 </span>
                 <p className="mt-1 text-xs leading-relaxed text-muted">
                   Paste a company website URL like <span className="font-mono text-ink">restaurantlogic.com</span>. The
@@ -356,7 +368,7 @@ export function LeadSources() {
 
               <div className="rounded-xl border border-line/60 bg-white p-3.5">
                 <span className="font-sans text-xs font-semibold uppercase tracking-[.06em] text-ink">
-                  2. Search Google Maps
+                  3. Search Google Maps
                 </span>
                 <p className="mt-1 text-xs leading-relaxed text-muted">
                   Type search phrases like <span className="font-mono text-ink">dental clinics in Kumasi</span>. It runs
@@ -366,7 +378,7 @@ export function LeadSources() {
 
               <div className="rounded-xl border border-line/60 bg-white p-3.5">
                 <span className="font-sans text-xs font-semibold uppercase tracking-[.06em] text-ink">
-                  3. Automated Scrapers
+                  4. Automated Scrapers
                 </span>
                 <p className="mt-1 text-xs leading-relaxed text-muted">
                   Need recurring daily captures? Switch to the{" "}
