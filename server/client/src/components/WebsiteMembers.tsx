@@ -13,11 +13,11 @@ type WebsiteAccess = { siteId: string; userId: string; role: MemberRole | null; 
 type MembershipResponse = WebsiteAccess & { members: Member[]; assignableRoles: MemberRole[] };
 const ROLES: Record<MemberRole, { name: string; description: string }> = {
   VIEWER: { name: "Viewer", description: "Open pages, drafts and version history." },
-  EDITOR: { name: "Editor", description: "Edit content and save drafts. Publishing needs a publisher." },
-  REVIEWER: { name: "Reviewer", description: "Inspect drafts and publication reviews." },
-  PUBLISHER: { name: "Publisher", description: "Review and publish saved drafts and versions." },
-  MANAGER: { name: "Manager", description: "Manage members, site settings, content and publishing." },
-  DEVELOPER: { name: "Developer", description: "Edit, publish and manage source settings. Member access stays with managers." },
+  EDITOR: { name: "Editor", description: "Edit content and save drafts, then use Ask to publish. Cannot publish." },
+  REVIEWER: { name: "Reviewer", description: "See drafts, and approve them or ask for changes when somebody asks to publish. Cannot edit or publish." },
+  PUBLISHER: { name: "Publisher", description: "Review and publish saved drafts and earlier versions. Cannot edit." },
+  MANAGER: { name: "Manager", description: "Everything: content, publishing, settings, members, form messages, and deleting the website." },
+  DEVELOPER: { name: "Developer", description: "Edit, publish, source files, domain and deploy settings. Members, form messages and deleting the website stay with managers." },
 };
 const inputClass = "h-10 w-full rounded-xl border border-line bg-white px-3 text-sm text-ink";
 

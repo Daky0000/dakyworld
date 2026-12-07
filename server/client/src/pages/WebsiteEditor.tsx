@@ -37,6 +37,7 @@ import { MakeSharedPanel, SharedElementPanel, SharedPublishReview } from "../com
 import { PublishReview, type WebsiteReview } from "../components/PublishReview";
 import { PublishConfirm } from "../components/PublishConfirm";
 import { useConfirm } from "../components/ConfirmDialog";
+import type { OpenPublishRequest } from "../lib/types";
 import { ColorCodeInput, parseStyle, writeStyle } from "../components/InspectorControls";
 import { extractColorsFromMarkup } from "../lib/pageColors";
 import { INSPECTED_PROPERTIES, toHex, type ElementFacts } from "../lib/elementInspector";
@@ -592,6 +593,26 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
   const previewStyle = useCallback((value: string) => rewriteWebsiteMediaStyle(value, resolveImagePreview), [resolveImagePreview]);
 
   const access = useWebsiteAccess(page.data?.site.id);
+  // "Ask to publish" (services/websitePublishRequests.ts): the open request
+  // on this page, if any, and asking / answering one.
+  const publishRequest = useQuery({
+    queryKey: ["website", "publish-request", pageId],
+    enabled: Boolean(page.data) && !page.data?.demo,
+    queryFn: ({ signal }) => api.get<{ request: OpenPublishRequest | null }>(`/website/pages/${pageId}/publish-request`, signal),
+  });
+  const askToPublish = useMutation({
+    mutationFn: () => api.post<{ request: OpenPublishRequest | null; notified: number; publishers: number; repeated?: boolean }>(`/website/pages/${pageId}/publish-request`, {}),
+    onSuccess: (result) => {
+      void qc.invalidateQueries({ queryKey: ["website", "publish-request", pageId] });
+      setFailure(result.repeated ? "You already asked a few minutes ago. The people who can publish have been told." : result.publishers === 0 ? "Request recorded, but nobody else on this website can publish it. Ask the website's manager to give someone publishing access." : null);
+    },
+    onError: (err) => setFailure(err instanceof ApiError ? err.message : "The request could not be sent."),
+  });
+  const answerRequest = useMutation({
+    mutationFn: (decision: "approved" | "changes") => api.post<{ request: OpenPublishRequest | null }>(`/website/pages/${pageId}/publish-request/answer`, { decision }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["website", "publish-request", pageId] }),
+    onError: (err) => setFailure(err instanceof ApiError ? err.message : "Your answer could not be saved."),
+  });
   const canEdit = access.data?.capabilities.edit === true;
   /**
    * Where "Live Demo" goes, decided by the server. Not site.publicUrl: an
@@ -2570,6 +2591,55 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
         </span>
       </span>
     </button>
+  ) : canEdit && !isDemo ? (
+    // Somebody who may edit but not publish: the finished draft goes to the
+    // people who can, instead of the button simply being absent.
+    <button
+      type="button"
+      className="dx-btn dx-go"
+      disabled={askToPublish.isPending || save.isPending || changedCount === 0}
+      title={changedCount === 0 ? "Make a change first" : "Ask somebody who can publish this website to publish your changes"}
+      onClick={async () => {
+        try {
+          if (dirty.current) await save.mutateAsync(latestEdits.current);
+          if (dirty.current) { setFailure("Your latest edit is still saving. Ask once it has saved."); return; }
+          const ok = await askConfirm({
+            title: "Ask to publish these changes?",
+            body: "Your role on this website saves changes as drafts but does not publish them. Everybody who can publish it gets an email asking them to check your changes and put them live. Your draft stays as it is.",
+            confirmLabel: "Send the request",
+          });
+          if (ok) askToPublish.mutate();
+        } catch {
+          /* The save error is displayed by its mutation. */
+        }
+      }}
+    >
+      <span className="inline-flex items-center gap-1.5">
+        <IconUploadCloud size={14} />
+        <span>{askToPublish.isPending ? "Sending…" : "Ask to publish"}</span>
+      </span>
+    </button>
+  ) : null;
+
+  const openRequest = publishRequest.data?.request ?? null;
+  const canReview = access.data?.capabilities.review === true;
+  const requestBanner = openRequest && changedCount > 0 ? (
+    <div className="flex-none border-b border-line px-4 py-3">
+      <div role="status" className="flex flex-wrap items-center gap-3 rounded-xl border border-info-line bg-info-surface px-3.5 py-2.5 text-sm text-ink">
+        <span className="min-w-0 flex-1">
+          {openRequest.byId === user?.id ? "You asked for this page to be published." : `${openRequest.by} asked for this page to be published.`}
+          {openRequest.note ? ` “${openRequest.note}”` : ""}
+          {openRequest.answer ? ` ${openRequest.answer.by} ${openRequest.answer.decision === "approved" ? "approved it" : "asked for changes first"}${openRequest.answer.note ? `: “${openRequest.answer.note}”` : "."}` : ""}
+        </span>
+        {canReview && !canPublish && !openRequest.answer && openRequest.byId !== user?.id && (
+          <>
+            <button type="button" className="dx-btn" disabled={answerRequest.isPending} onClick={() => answerRequest.mutate("approved")}>Approve</button>
+            <button type="button" className="dx-btn" disabled={answerRequest.isPending} onClick={() => answerRequest.mutate("changes")}>Ask for changes</button>
+          </>
+        )}
+        {canPublish && <button type="button" className="dx-btn dx-go" disabled={publish.isPending} onClick={publishNow}>Check and publish</button>}
+      </div>
+    </div>
   ) : null;
 
   /** Bold or italic over the whole of the selected element, from the mini toolbar. Pressed again, it comes off. */
@@ -3600,6 +3670,7 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
         </div>
       )}
       {!isDemo && page.data?.site.repo && <DeployWarning siteId={page.data.site.id} canManage={access.data?.capabilities.manage === true} />}
+      {requestBanner}
       {failure && (
         <div className="flex-none border-b border-line px-4 py-3">
           <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-warn-line bg-warn-surface px-3.5 py-2.5 text-sm text-warn-text">

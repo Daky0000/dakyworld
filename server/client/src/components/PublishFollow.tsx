@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { tourSeen, updateUiState, useUiState } from "../lib/uiState";
 import { PublishedToast } from "./PublishedToast";
+import { FirstPublishFeedback } from "./FirstPublishFeedback";
 import type { PublishJobStatus } from "./PublishStatus";
 
 const WAITING = new Set(["QUEUED", "VALIDATING", "COMMITTING", "COMMITTED", "DEPLOYING", "VERIFYING"]);
@@ -122,12 +123,16 @@ export function PublishFollow({ siteId, jobId, liveUrl, canManage = false }: { s
     ? { key: "unknown", text: "Sent, but the editor could not check on it. Open Versions in a minute to see whether it is live.", tone: "wait", stay: true, link: true }
     : publishNote(job.data);
   const note: Note = offer && base.key === "live" ? { ...base, key: "live-offer", text: `${base.text}. ${offer.text}`, stay: true } : base;
-  if (dismissed.has(note.key)) return null;
+  // Asked once, after a publish that is confirmed live (FirstPublishFeedback).
+  const feedback = job.data?.state === "COMPLETED" ? <FirstPublishFeedback siteId={siteId} /> : null;
+  if (dismissed.has(note.key)) return feedback;
   const dismiss = () => setDismissed((current) => new Set(current).add(note.key));
   // Once it is live, the link asks past any copy the browser or the host's CDN
   // kept, so it shows what is really there.
   const live = liveUrl && job.data?.state === "COMPLETED" ? freshUrl(liveUrl) : liveUrl;
   return (
+    <>
+    {feedback}
     <PublishedToast
       message={note.text}
       tone={note.tone}
@@ -136,5 +141,6 @@ export function PublishFollow({ siteId, jobId, liveUrl, canManage = false }: { s
       linkLabel={note.key === "live-offer" ? offer!.button! : "Open the live page"}
       onClose={dismiss}
     />
+    </>
   );
 }

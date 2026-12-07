@@ -4042,3 +4042,13 @@ export interface ClientActivityResponse {
 
 
 
+
+/** An open "Ask to publish" request on a page (server: services/websitePublishRequests.ts). */
+export type OpenPublishRequest = {
+  id: string;
+  by: string;
+  byId: string | null;
+  at: string;
+  note: string | null;
+  answer: { decision: "approved" | "changes"; by: string; at: string; note: string | null } | null;
+};

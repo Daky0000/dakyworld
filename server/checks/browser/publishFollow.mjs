@@ -85,6 +85,14 @@ try {
   /* ------------------------------------------------- it goes live */
   job = status("COMPLETED", { label: "Live", deployedInSeconds: 41 * 60, verifiedAt: new Date().toISOString() });
   await toast().getByText("Your changes are live · took 41 min").waitFor({ timeout: 15_000 });
+  // The first publish that is confirmed live asks one question, once.
+  const question = page.getByRole("region", { name: "Quick question" });
+  await question.waitFor();
+  check("the first live publish asks whether the change could be made", await question.getByText("Were you able to make the change you came here to make?").isVisible());
+  await question.getByRole("radio", { name: "Yes", exact: true }).click();
+  const feedback = page.waitForRequest((request) => request.url().endsWith("/website/sites/demo/feedback") && request.method() === "POST");
+  await question.getByRole("button", { name: "Send", exact: true }).click();
+  check("and sends the answer to the website's activity", (await feedback).postDataJSON().answer === "yes");
   check("then says it went live, and how long the host took", true);
   check("with the way to look at it", await toast().getByRole("link", { name: "Open the live page" }).isVisible());
   check("past any cached copy", /[?&]dakyx=/.test(await toast().getByRole("link", { name: "Open the live page" }).getAttribute("href")));

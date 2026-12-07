@@ -38,6 +38,7 @@ import { registerWebsiteSetupAssistance } from "../services/websiteSetupAssistan
 import { registerWebsiteClientPortal } from "../services/websiteClientPortal.js";
 import { registerWebsiteEscalationRoutes } from "../services/websiteEscalationService.js";
 import { registerWebsiteReviewLinkRoutes } from "../services/websiteReviewLinks.js";
+import { registerWebsitePublishRequestRoutes } from "../services/websitePublishRequests.js";
 import { registerWebsiteSchedulerRoutes } from "../services/websitePublishScheduler.js";
 import { registerWebsiteBatchEditingRoutes } from "../services/websiteBatchEditing.js";
 import { registerWebsiteEditingPolicyRoutes } from "../services/websiteEditingPolicy.js";
@@ -128,6 +129,7 @@ registerWebsiteSetupAssistance(websiteRouter);
 registerWebsiteClientPortal(websiteRouter);
 registerWebsiteEscalationRoutes(websiteRouter);
 registerWebsiteReviewLinkRoutes(websiteRouter);
+registerWebsitePublishRequestRoutes(websiteRouter);
 registerWebsiteSchedulerRoutes(websiteRouter);
 registerWebsiteBatchEditingRoutes(websiteRouter);
 registerWebsiteEditingPolicyRoutes(websiteRouter);

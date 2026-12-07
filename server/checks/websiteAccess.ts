@@ -99,12 +99,16 @@ async function httpGateChecks() {
     await status("manager cannot mutate members in another site", "MANAGER", "/sites/foreign/members/someone", "DELETE", 404);
     await status("unknown operations fail closed", "MANAGER", "/pages/ownpage/escalate", "POST", 403);
     await status("editor cannot rewrite the repository's description and topics", "EDITOR", "/sites/own/seo/repo", "POST", 403);
+    await status("viewer cannot ask for a page to be published", "VIEWER", "/pages/ownpage/publish-request", "POST", 403);
+    await status("editor cannot answer a publish request", "EDITOR", "/pages/ownpage/publish-request/answer", "POST", 403);
     await status("developer cannot erase the website", "DEVELOPER", "/sites/own/erase", "POST", 403);
     await status("developer cannot read visitors' form messages", "DEVELOPER", "/sites/own/forms", "GET", 403);
     check("refused operations reach no mutation handler", () => assert.equal(acceptedWrites, 0));
     await status("customer may reach paid site connection handler", "MANAGER", "/sites", "POST", 200);
     await status("viewer may reach paid site connection handler", "VIEWER", "/sites", "POST", 200);
     await status("editor can save a draft", "EDITOR", "/pages/ownpage/draft", "PUT", 200);
+    await status("editor can ask for a page to be published", "EDITOR", "/pages/ownpage/publish-request", "POST", 200);
+    await status("reviewer can answer a publish request", "REVIEWER", "/pages/ownpage/publish-request/answer", "POST", 200);
     await status("editor can request assistance", "EDITOR", "/pages/ownpage/assistant", "POST", 200);
     await status("viewer can read design settings", "VIEWER", "/sites/own/design", "GET", 200);
     await status("publisher can publish a reviewed draft", "PUBLISHER", "/pages/ownpage/publish", "POST", 200);

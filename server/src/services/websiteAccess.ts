@@ -147,6 +147,8 @@ export function websiteRequestAction(method: string, path: string): WebsiteActio
   if (/^\/sites\/[^/]+\/forms(?:\/[^/]+)?\/?$/.test(path)) return "members";
   // Visit counts identify nobody, so anybody the site is shared with may read them.
   if (/^\/sites\/[^/]+\/visits\/?$/.test(path)) return "view";
+  // Anybody on the site may say whether they managed what they came to do.
+  if (/^\/sites\/[^/]+\/feedback\/?$/.test(path)) return "view";
   if (/^\/sites\/[^/]+\/members(?:\/[^/]+)?\/?$/.test(path)) return "members";
   if (/\/(?:source|source-project)(?:\/|$)/.test(path)) return "source";
   if (/^\/sites\/[^/]+\/config\/?$/.test(path)) return "manage";
@@ -182,6 +184,10 @@ export function websiteRequestAction(method: string, path: string): WebsiteActio
   // covered by the GET line above.
   if (/^\/pages\/[^/]+\/review-links(?:\/[^/]+\/(?:withdraw|comments\/[^/]+\/resolve))?\/?$/.test(path)) return "edit";
   if (/^\/pages\/[^/]+\/versions\/[^/]+\/cherry-pick\/?$/.test(path)) return "edit";
+  // Asking a publisher to publish is the editor's; answering it is the
+  // reviewer's (websitePublishRequests.ts). Reading it is the GET line above.
+  if (/^\/pages\/[^/]+\/publish-request\/?$/.test(path)) return "edit";
+  if (/^\/pages\/[^/]+\/publish-request\/answer\/?$/.test(path)) return "review";
   if (/^\/sites\/[^/]+\/find-replace\/search\/?$/.test(path)) return "view";
   if (/^\/sites\/[^/]+\/(?:find-replace\/apply|global-content)\/?$/.test(path)) return "edit";
   if (/^\/shared\/[^/]+\/(?:draft|instances)(?:\/|$)/.test(path)) return "edit";
