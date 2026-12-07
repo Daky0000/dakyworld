@@ -299,7 +299,8 @@ async function captureSingleUrl(
           : null,
       },
       isBotBlocked: Boolean(result.isBotBlocked),
-      canFallbackToApify: Boolean(result.isBotBlocked),
+      // A bot wall is the site saying no; it is never routed round (hybridScreenshotService.ts).
+      canFallbackToApify: false,
     };
   } catch (err: any) {
     const durationMs = Date.now() - startedAt;

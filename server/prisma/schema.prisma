@@ -1152,6 +1152,17 @@ model ScraperRun {
   /// A run that fetches 40 rows and files 0 leads has to be able to say why.
   diagnostics Json?
 
+  /// Which provider did the work: "python" (the internal engine,
+  /// server/engine/dakyx_engine.py), "apify", or "python+apify" when Apify
+  /// took over the targets the engine could not do. Null on runs from before
+  /// the engine existed, all of which were Apify.
+  provider       String?
+  /// Why Apify was used for a run that started on the engine, or why it was
+  /// not (a blocked site is never routed round). Null when no fallback arose.
+  fallbackReason String?
+  /// Per-target outcome on the engine: `[{ target, status, reason, rows, fallback }]`.
+  providerDetail Json?
+
   leads Lead[]
 
   @@index([sourceId, startedAt])

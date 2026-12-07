@@ -65,6 +65,18 @@ export const SETTING = {
    */
   CAPTURE_MAX_RUNS_PER_TASK: "capture.maxRunsPerTask",
   /**
+   * Which provider does the supported scraping work, and whether Apify is
+   * allowed to take over when it fails. JSON, see
+   * services/scraping/engineConfig.ts. Blank means Python first with the
+   * Apify fallback on.
+   */
+  CAPTURE_ENGINE: "capture.engine",
+  /**
+   * Google Places API (New) key, used by the Python engine's business search.
+   * Stored encrypted. Without one, Maps searches stay on the Apify actor.
+   */
+  GOOGLE_PLACES_KEY: "capture.googlePlacesKey",
+  /**
    * Which Apify actor takes the homepage screenshots. Blank uses the shipped
    * default (`dakyworld/website-screenshot` — the account this company's token
    * belongs to — the actor whose source is in `apify/dakyworld-screenshot/`).
@@ -819,6 +831,7 @@ const ENV_FALLBACK: Record<string, string | undefined> = {
   // that stop a mistake in the UI from costing money.
   [SETTING.CAPTURE_MONTHLY_BUDGET]: "APIFY_MONTHLY_BUDGET_USD",
   [SETTING.CAPTURE_MAX_CONCURRENT]: "APIFY_MAX_CONCURRENT_RUNS",
+  [SETTING.GOOGLE_PLACES_KEY]: "GOOGLE_MAPS_API_KEY",
   [SETTING.ANTHROPIC_KEY]: "ANTHROPIC_API_KEY",
   // Worth pinning from the deploy for the same reason as the capture budget:
   // the model decides what a call costs. Pricing overrides are deliberately

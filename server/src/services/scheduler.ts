@@ -1,3 +1,5 @@
+import { logEngineHealth } from "./scraping/pythonEngine.js";
+import { placesApiKey } from "./scraping/engineConfig.js";
 import { pruneRateBuckets } from "../lib/rateLimitStore.js";
 import { singleFlight } from "../lib/concurrency.js";
 import { processPaymentWebhookEvents } from "./paymentWebhookEvents.js";
@@ -446,6 +448,9 @@ export function startScheduler() {
   timer.unref?.();
 
   void resumeInterruptedRuns().catch((err) => console.error("[scheduler] resume failed:", err));
+  void placesApiKey()
+    .then((key) => logEngineHealth("scheduler", key))
+    .catch((err) => console.error("[scheduler] engine health check failed:", (err as Error).message));
   // Agent runs the last process died in the middle of. Handed back before the
   // first tick, because each one is holding an agent that cannot work until it
   // lets go — and each carries a checkpoint, so being handed back costs

@@ -765,6 +765,28 @@ export interface PublishingApp {
   permissions: Array<{ key: string; label: string; level: string | null; ok: boolean }>;
 }
 
+export type ScrapeProvider = "python" | "apify";
+
+export interface CaptureEngineSettings {
+  config: {
+    defaultProvider: ScrapeProvider;
+    fallbackEnabled: boolean;
+    capabilities: Partial<Record<"contacts" | "discover", ScrapeProvider>>;
+  };
+  envManaged: { defaultProvider: boolean; fallbackEnabled: boolean; placesKey: boolean };
+  placesKeySaved: boolean;
+  placesKeyHint: string | null;
+  health: {
+    available: boolean;
+    python: string | null;
+    engineVersion: string | null;
+    playwright: boolean;
+    placesApiKey: boolean;
+    reason: string | null;
+    checkedAt: string;
+  } | null;
+}
+
 export interface AppSettings {
   apify: {
     connected: boolean;
@@ -788,6 +810,8 @@ export interface AppSettings {
     capabilities: CaptureCapability[];
     /** How many capture runs one agent task may start. */
     maxRunsPerTask: number;
+    /** Python first, Apify fallback. */
+    engine?: CaptureEngineSettings;
   };
   analyst: {
     configured: boolean;

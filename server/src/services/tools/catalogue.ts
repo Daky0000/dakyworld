@@ -51,6 +51,8 @@ import { readCaptureConfig } from "../captureConfig.js";
 import { collectCapture, describeCapture, runCapture } from "../captureOnDemand.js";
 import { describeCapabilities } from "../actorCapabilities.js";
 import { getActorSchema, getMonthlyUsage } from "../../lib/apify.js";
+import { placesApiKey, readEngineConfig } from "../scraping/engineConfig.js";
+import { chooseProvider } from "../scraping/providerRouter.js";
 import { sendSlack } from "../../lib/slack.js";
 import { createIssue, listCommits, listIssues, listRepos } from "../../lib/github.js";
 import { busyPeriods, createEvent, listEvents } from "../../lib/calendar.js";
@@ -492,7 +494,8 @@ export const TOOLS: ToolDefinition<any, any>[] = [
     key: "capture.cost",
     name: "Price a capture",
     group: "Pipeline",
-    purpose: "What a capture would cost at Apify's published rates, before anything runs.",
+    purpose:
+      "What a capture would cost, before anything runs. Says which provider will run it: the internal engine costs nothing at Apify, and the Apify estimate is then what it would cost only if Apify has to take over.",
     scope: "read",
     requires: "apify",
     spends: false,
@@ -508,9 +511,22 @@ export const TOOLS: ToolDefinition<any, any>[] = [
       const usable = checked.filter((entry) => !entry.problem).map((entry) => entry.value);
       if (usable.length === 0) return { estimate: null, rejected: checked.map((entry) => entry.problem) };
       const schema = await getActorSchema(actor.actorId).catch(() => null);
+      const actorRunInput = actorInput(actor, usable) as Record<string, unknown>;
+      const [engine, placesKey] = await Promise.all([readEngineConfig(), placesApiKey()]);
+      const route = chooseProvider({ actorId: actor.actorId, input: actorRunInput, engine, placesKey: Boolean(placesKey) });
+      const apifyEstimate = await estimateCost(actor.actorId, actorRunInput, config.maxItems, schema?.properties ?? null);
       return {
         actorId: actor.actorId,
-        estimate: await estimateCost(actor.actorId, actorInput(actor, usable), config.maxItems, schema?.properties ?? null),
+        provider: route.provider,
+        why: route.reason,
+        // Engine runs spend server time, not Apify credit.
+        estimatedApifyUsd: route.provider === "python" ? 0 : (apifyEstimate?.totalUsd ?? null),
+        apifyFallbackEnabled: route.provider === "python" ? engine.fallbackEnabled : null,
+        estimate: apifyEstimate,
+        estimateMeans:
+          route.provider === "python"
+            ? "The Apify price if every target had to be handed to Apify. A site that refuses access is never handed over."
+            : "The Apify price of this run.",
         rejected: checked.filter((entry) => entry.problem).map((entry) => entry.problem),
       };
     },
@@ -655,8 +671,18 @@ export const TOOLS: ToolDefinition<any, any>[] = [
     outward: false,
     input: z.object({}),
     run: async () => {
-      const capabilities = await describeCapabilities();
+      const [capabilities, engine, placesKey] = await Promise.all([describeCapabilities(), readEngineConfig(), placesApiKey()]);
       return capabilities.map((capability) => ({
+        // Which provider runs it. Input-level exceptions (a Maps source by
+        // place URL, say) are decided per run and recorded on the run.
+        runsOn: (() => {
+          const probe = capability.kind === "MAPS_SEARCH" ? { searchStringsArray: ["probe"] } : { startUrls: [{ url: "https://example.com" }] };
+          const route = chooseProvider({ actorId: capability.actorId, input: probe, engine, placesKey: Boolean(placesKey) });
+          if (route.provider === "apify") return `Apify — ${route.reason}`;
+          return engine.fallbackEnabled
+            ? "Internal engine first; Apify only if the engine fails for a technical reason. A site that refuses access is never handed to Apify."
+            : "Internal engine only; Apify fallback is switched off.";
+        })(),
         kind: capability.kind,
         name: capability.label,
         available: capability.enabled,
@@ -673,19 +699,33 @@ export const TOOLS: ToolDefinition<any, any>[] = [
     key: "capture.spend",
     name: "Capture spend",
     group: "Pipeline",
-    purpose: "This month's Apify spend against the budget, so an agent can say no before the budget does.",
+    purpose:
+      "This month's Apify spend against the budget, so an agent can say no before the budget does, plus how many runs the internal engine did and how many needed Apify to take over.",
     scope: "read",
     requires: "apify",
     spends: false,
     outward: false,
     input: z.object({}),
     run: async () => {
-      const [usage, config] = await Promise.all([getMonthlyUsage(), readCaptureConfig()]);
+      const monthStart = new Date();
+      monthStart.setUTCDate(1);
+      monthStart.setUTCHours(0, 0, 0, 0);
+      const [usage, config, byProvider] = await Promise.all([
+        getMonthlyUsage(),
+        readCaptureConfig(),
+        prisma.scraperRun.groupBy({ by: ["provider"], where: { startedAt: { gte: monthStart } }, _count: { _all: true } }),
+      ]);
+      const count = (name: string | null) => byProvider.find((row) => row.provider === name)?._count._all ?? 0;
       return {
         spentUsd: usage.spentUsd,
         budgetUsd: config.monthlyBudgetUsd,
         remainingUsd: config.monthlyBudgetUsd == null ? null : Number((config.monthlyBudgetUsd - usage.spentUsd).toFixed(2)),
         cycleEnd: usage.cycleEnd,
+        runsThisCalendarMonth: {
+          internalEngineOnly: count("python"),
+          engineThenApify: count("python+apify"),
+          apify: count("apify") + count(null),
+        },
       };
     },
   },

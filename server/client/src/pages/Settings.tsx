@@ -2678,6 +2678,7 @@ function CapturePanel({ settings }: { settings: AppSettings }) {
       <ErrorNote error={connect.error ?? disconnect.error} />
 
       <CaptureTasks settings={settings} />
+      <CaptureEngine settings={settings} />
       <CaptureCapabilities settings={settings} />
       <CaptureBehaviour settings={settings} />
       <ActorHealthList />
@@ -2801,6 +2802,162 @@ function CaptureTasks({ settings }: { settings: AppSettings }) {
  * actor whose price has moved, is a reason to stop the unattended runs long
  * before it is a reason to stop a person capturing a lead they are looking at.
  */
+/**
+ * Which provider does the scraping. The internal engine
+ * (server/engine/dakyx_engine.py) does website contact sweeps and Maps-style
+ * searches at no Apify cost; Apify stays connected for everything else and as
+ * the rescue for an engine job that failed for a technical reason. A site that
+ * refused access is never handed to Apify — that rule has no switch.
+ */
+function CaptureEngine({ settings }: { settings: AppSettings }) {
+  const save = useSaveSettings();
+  const engine = settings.capture.engine;
+  const [placesKey, setPlacesKey] = useState("");
+
+  const change = useMutation({
+    mutationFn: (patch: Record<string, unknown>) => api.put<AppSettings>("/settings/capture/engine", patch),
+    onSuccess: save,
+  });
+  const saveKey = useMutation({
+    mutationFn: (key: string | null) => api.put<AppSettings>("/settings/capture/engine/places-key", { key }),
+    onSuccess: (result) => {
+      setPlacesKey("");
+      save(result);
+    },
+  });
+  const recheck = useMutation({
+    mutationFn: () => api.post<AppSettings>("/settings/capture/engine/health", {}),
+    onSuccess: save,
+  });
+
+  if (!engine) return null;
+  const { config, envManaged, health } = engine;
+  const providerFor = (cap: "contacts" | "discover") => config.capabilities[cap] ?? config.defaultProvider;
+  const rows: Array<{ cap: "contacts" | "discover"; label: string; note: string }> = [
+    { cap: "contacts", label: "Website contact sweep", note: "Emails, phones and social links a business publishes on its own site." },
+    {
+      cap: "discover",
+      label: "Business search (Google Maps)",
+      note: engine.placesKeySaved
+        ? "Through the Google Places API, with each business's own site read for its email."
+        : "Needs a Google Places API key below; until then it stays on Apify.",
+    },
+  ];
+
+  return (
+    <div className="mt-8 border-t border-line pt-5">
+      <div className="mb-1 font-sans text-[11px] uppercase tracking-[.06em] text-muted">Scraping engine</div>
+      <p className="mb-4 max-w-2xl text-sm text-muted">
+        The internal engine runs first for the work it can do, at no Apify cost. Apify stays connected: LinkedIn, Facebook,
+        Instagram, screenshots and the SEO audit run there, and it takes over an engine job that failed for a technical reason. A
+        site that refuses access is reported as refused and never sent to Apify.
+      </p>
+
+      <div className="mb-4 flex flex-wrap items-center gap-3 text-sm">
+        {health ? (
+          health.available ? (
+            <>
+              <Badge tone="positive">engine ready</Badge>
+              <span className="text-muted">
+                Python {health.python} · engine {health.engineVersion}
+              </span>
+            </>
+          ) : (
+            <>
+              <Badge tone="muted">engine unavailable</Badge>
+              <span className="text-danger-text">{health.reason}</span>
+              <span className="text-muted">Jobs go to Apify while this lasts.</span>
+            </>
+          )
+        ) : (
+          <Badge tone="muted">not checked</Badge>
+        )}
+        <Button size="sm" variant="ghost" onClick={() => recheck.mutate()} disabled={recheck.isPending}>
+          {recheck.isPending ? "Checking…" : "Check again"}
+        </Button>
+      </div>
+
+      <div className="divide-y divide-ink/5 border border-line">
+        {rows.map((row) => (
+          <div key={row.cap} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+            <div className="min-w-0">
+              <div className="text-sm font-medium text-ink">{row.label}</div>
+              <div className="text-xs text-muted">{row.note}</div>
+            </div>
+            <select
+              className="input w-48"
+              value={providerFor(row.cap)}
+              disabled={change.isPending}
+              onChange={(event) => change.mutate({ capabilities: { [row.cap]: event.target.value } })}
+            >
+              <option value="python">Internal engine first</option>
+              <option value="apify">Apify only</option>
+            </select>
+          </div>
+        ))}
+      </div>
+
+      <div className="mt-4">
+        {envManaged.fallbackEnabled ? (
+          <EnvNote variable="SCRAPER_APIFY_FALLBACK" />
+        ) : (
+          <Toggle
+            checked={config.fallbackEnabled}
+            onChange={(next) => change.mutate({ fallbackEnabled: next })}
+            label="Let Apify take over an engine job that failed for a technical reason"
+          />
+        )}
+      </div>
+
+      {envManaged.placesKey ? (
+        <div className="mt-4">
+          <EnvNote variable="GOOGLE_MAPS_API_KEY" />
+        </div>
+      ) : (
+        <form
+          className="mt-4 flex flex-wrap items-end gap-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (placesKey.trim()) saveKey.mutate(placesKey.trim());
+          }}
+        >
+          <div className="min-w-[22rem] flex-1">
+            <Field
+              label={engine.placesKeySaved ? `Google Places API key (saved: ${engine.placesKeyHint})` : "Google Places API key"}
+              hint="Google Cloud → APIs & Services → Credentials, with the Places API (New) enabled. Stored encrypted."
+            >
+              <input
+                type="password"
+                value={placesKey}
+                onChange={(event) => setPlacesKey(event.target.value)}
+                placeholder="AIza…"
+                autoComplete="off"
+                className="input font-mono text-xs"
+              />
+            </Field>
+          </div>
+          <Button type="submit" disabled={saveKey.isPending || placesKey.trim().length < 20}>
+            {saveKey.isPending ? "Saving…" : "Save key"}
+          </Button>
+          {engine.placesKeySaved && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                if (confirm("Remove the Places key? Business searches go back to Apify.")) saveKey.mutate(null);
+              }}
+            >
+              Remove
+            </Button>
+          )}
+        </form>
+      )}
+      <ErrorNote error={change.error ?? saveKey.error ?? recheck.error} />
+    </div>
+  );
+}
+
 function CaptureCapabilities({ settings }: { settings: AppSettings }) {
   const save = useSaveSettings();
   const capabilities = settings.capture.capabilities ?? [];

@@ -1,6 +1,7 @@
 [phases.setup]
-nixPkgs = ["nodejs_22"]
+# python3 runs the internal scraping engine (engine/dakyx_engine.py, standard
+# library only — no pip step). The OS degrades to Apify if it is missing.
+nixPkgs = ["nodejs_22", "python3"]
 
 [variables]
 NPM_CONFIG_PRODUCTION = "false"
-

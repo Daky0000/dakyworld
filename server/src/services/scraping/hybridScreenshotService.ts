@@ -7,14 +7,30 @@ import {
   type ScreenshotRunSuccess,
 } from "../apifyScreenshot.js";
 import { captureLocalScreenshots } from "./providers/localScreenshot.js";
+import { readEngineConfig } from "./engineConfig.js";
 
 /**
  * Hybrid Screenshot Service: "Local-First, Apify Fallback".
  *
  * Runs free local Playwright + Sharp execution first to eliminate Apify costs.
- * If bot challenges, Cloudflare WAF, or launch errors occur, it seamlessly
- * offloads the blocked/failed URLs to Apify as an automated safety net.
+ *
+ * What may go to Apify, and what may not (the same rule as providerRouter.ts):
+ *  - the local browser cannot start at all: the whole batch goes to Apify. That
+ *    is the provider being absent, not a failure of one page — and it is the
+ *    state of the deployed containers, which ship without Chromium.
+ *  - a page timed out or the capture crashed: that page goes to Apify, if the
+ *    fallback switch (Settings, `capture.engine`) is on.
+ *  - a page answered 403/503 or showed a bot challenge: **never**. Sending it
+ *    to Apify's residential proxies would be a way round the site's refusal.
+ *    It is returned as the local provider found it, with BOT_BLOCKED.
  */
+
+/** Page errors that are ours (technical) and may be retried on Apify. */
+export const SCREENSHOT_FALLBACK_CODES = new Set(["PAGE_TIMEOUT", "SCREENSHOT_FAILED"]);
+
+export function screenshotMayFallBack(code: string | null | undefined, fallbackEnabled: boolean): boolean {
+  return fallbackEnabled && Boolean(code) && SCREENSHOT_FALLBACK_CODES.has(code as string);
+}
 
 export type HybridExecutionResult =
   | (ScreenshotRunSuccess & { provider: "playwright" | "apify" | "hybrid"; fallbackOccurred?: boolean })
@@ -52,14 +68,14 @@ export async function runHybridScreenshot(
     };
   }
 
-  // Identify any URLs that were blocked by bot shields or timed out
+  // Pages that failed for a technical reason, and only those. A bot wall is
+  // an answer from the site and stays as it is.
+  const { fallbackEnabled } = await readEngineConfig().catch(() => ({ fallbackEnabled: true }));
   const needsFallbackUrls: typeof job.urls = [];
   for (const req of job.urls) {
     const row = local.rows.get(req.id);
-    if (!row || !row.success) {
-      if (row?.error?.code === "BOT_BLOCKED" || row?.error?.code === "PAGE_TIMEOUT") {
-        needsFallbackUrls.push(req);
-      }
+    if (row && !row.success && screenshotMayFallBack(row.error?.code, fallbackEnabled)) {
+      needsFallbackUrls.push(req);
     }
   }
 
@@ -79,7 +95,7 @@ export async function runHybridScreenshot(
   const hasApify = await apifyConfigured();
   if (hasApify && needsFallbackUrls.length > 0) {
     console.info(
-      `[hybridScreenshot] ${needsFallbackUrls.length} page(s) hit bot barrier or timeout. Invoking Apify fallback with residential proxies.`,
+      `[hybridScreenshot] ${needsFallbackUrls.length} page(s) timed out or failed locally. Retrying them on Apify.`,
     );
 
     const fallbackJob: ScreenshotJob = {

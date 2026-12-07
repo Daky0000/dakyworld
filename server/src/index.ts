@@ -1,4 +1,6 @@
 import "./instrument.js"; // first, so error tracking is running before anything it should see
+import { logEngineHealth } from "./services/scraping/pythonEngine.js";
+import { placesApiKey } from "./services/scraping/engineConfig.js";
 import { startGeoDatabaseMonitor, reloadCityDatabase } from "./lib/geoCity.js";
 import { installShutdown } from "./lib/shutdown.js";
 import { legacyPublishedAsset } from "./services/publishedAssets.js";
@@ -738,6 +740,11 @@ ensureSystemRoles()
                 : `  → Monthly Apify ceiling: $${monthlyBudgetUsd}. Change it under Settings → Lead capture → Monthly budget; blank there means no ceiling.`,
             );
           }
+
+          // Quick capture runs on this service, so its Python matters too.
+          void placesApiKey()
+            .then((key) => logEngineHealth("api", key))
+            .catch((err: unknown) => console.error("Scraping engine health check failed:", err));
 
           const narrowed = await narrowSeededAgents();
           if (narrowed?.updated.length) {

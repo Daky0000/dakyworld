@@ -17,6 +17,8 @@ import { CAPTURE_DEFAULTS, captureEnvManaged, readCaptureConfig, writeCaptureCon
 import { TASK_KINDS, describeTasks, writeActorOverride, type CaptureTask } from "../services/captureActors.js";
 import { describeCapabilities, maxRunsPerTask, writeCapabilityOverride } from "../services/actorCapabilities.js";
 import { isValidTimezone } from "../services/scheduler.js";
+import { ENGINE_DEFAULTS, engineEnvManaged, placesApiKey, readEngineConfig, writeEngineConfig } from "../services/scraping/engineConfig.js";
+import { engineHealth } from "../services/scraping/pythonEngine.js";
 import { AnalystError, verifyKey } from "../lib/anthropic.js";
 import { JOBS, MODEL_JOBS, FREE_LADDER_MAX, PROVIDERS, describeProviders, describeRouting, IMAGE_MODELS, LADDER_KEYS, freeLadderFor, freeLadderSource, isLadderKey, needsSight, isModelJob, isProviderKey, isShippedPricedModel, providerKey, ladderLabel, readFreeLadders, readJobModels, readRoutes, routeFor, type LadderKey, type ModelJob, type ProviderKey } from "../lib/models/registry.js";
 import { listNvidiaModels, verifyProviderKey, type NvidiaModel } from "../lib/models/call.js";
@@ -138,6 +140,8 @@ async function describeCapture() {
      * it" without the second sentence looking like a fault in the first.
      */
     capabilities: await describeCapabilities(),
+    /** Python first, Apify fallback — see services/scraping/engineConfig.ts. */
+    engine: await describeEngine(),
     maxRunsPerTask: await maxRunsPerTask(),
   };
 }
@@ -844,6 +848,74 @@ settingsRouter.put("/capture/screenshot-actor", async (req, res, next) => {
     if (wanted) await setSetting(SETTING.SCREENSHOT_ACTOR, wanted);
     else await deleteSetting(SETTING.SCREENSHOT_ACTOR);
     res.json({ current: await screenshotActorId() });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * The scraping provider router: which provider does the supported workloads,
+ * and whether Apify may rescue a job the internal engine failed for a
+ * technical reason. Never shows the Places key, only whether there is one.
+ */
+async function describeEngine(options: { fresh?: boolean } = {}) {
+  const placesKey = await placesApiKey();
+  return {
+    config: await readEngineConfig(),
+    defaults: ENGINE_DEFAULTS,
+    envManaged: engineEnvManaged(),
+    placesKeySaved: Boolean(placesKey),
+    placesKeyHint: placesKey ? maskSecret(placesKey) : null,
+    health: await engineHealth({ fresh: options.fresh, placesKey }).catch(() => null),
+  };
+}
+
+const providerChoice = z.enum(["python", "apify"]);
+
+settingsRouter.get("/capture/engine", async (_req, res, next) => {
+  try {
+    res.json(await describeEngine());
+  } catch (err) {
+    next(err);
+  }
+});
+
+settingsRouter.post("/capture/engine/health", async (req, res, next) => {
+  try {
+    await describeEngine({ fresh: true });
+    res.json(await describeAll(req));
+  } catch (err) {
+    next(err);
+  }
+});
+
+settingsRouter.put("/capture/engine", async (req, res, next) => {
+  try {
+    const body = z
+      .object({
+        defaultProvider: providerChoice.optional(),
+        fallbackEnabled: z.boolean().optional(),
+        capabilities: z.object({ contacts: providerChoice.nullable().optional(), discover: providerChoice.nullable().optional() }).optional(),
+      })
+      .parse(req.body);
+    await writeEngineConfig(body as Parameters<typeof writeEngineConfig>[0]);
+    res.json(await describeAll(req));
+  } catch (err) {
+    next(err);
+  }
+});
+
+/** The Google Places API (New) key the engine's business search uses. Null clears it. */
+settingsRouter.put("/capture/engine/places-key", async (req, res, next) => {
+  try {
+    if (isEnvManaged(SETTING.GOOGLE_PLACES_KEY)) {
+      return res.status(409).json({ error: "The Places key is set by GOOGLE_MAPS_API_KEY on the server, so it is changed there." });
+    }
+    const { key } = z.object({ key: z.string().trim().min(20).max(200).nullable() }).parse(req.body);
+    if (key) await setSetting(SETTING.GOOGLE_PLACES_KEY, key, { secret: true });
+    else await deleteSetting(SETTING.GOOGLE_PLACES_KEY);
+    await describeEngine({ fresh: true });
+    res.json(await describeAll(req));
   } catch (err) {
     next(err);
   }

@@ -1,5 +1,16 @@
 # Screenshots, the DakyXTech actor, and fetching a site
 
+**Read [server/docs/scraping-engine.md](../../server/docs/scraping-engine.md) before touching
+capture routing (Dec 2026).** `runSource` now asks `providerRouter.chooseProvider()`
+first: website contact sweeps (and Maps searches, once a Places key is saved) run
+on the Python engine at `server/engine/dakyx_engine.py`, everything else on Apify
+as before. A target the site refused (`blocked`) is never handed to Apify, the
+screenshot path included; only technical failures fall back, and only the
+targets that failed. Run counters are *incremented* by `recordIngest` because one
+run can be filed twice (engine, then Apify). `checks/actorTools.ts` pins
+`SCRAPER_DEFAULT_PROVIDER=apify` because it tests the Apify path. Production has no
+Chromium, so local screenshots always fall back to Apify today.
+
 > Part of the DakyXTech OS architecture notes. The index is in [CLAUDE.md](../../CLAUDE.md).
 
 **The screenshot actor is DakyXTech's own** — `apify/dakyworld-screenshot/`

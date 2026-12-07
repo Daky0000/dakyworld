@@ -45,3 +45,7 @@ server/checks/artifacts/
 
 # Local website variant drafts
 website-drafts/
+
+# Python bytecode from the scraping engine and its tests
+__pycache__/
+*.pyc

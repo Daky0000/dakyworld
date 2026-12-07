@@ -22,6 +22,16 @@ import { reportRun } from "./captureNotify.js";
 import { registerTags } from "./leadTags.js";
 import { REJECTED_LEADS_GROUP, resolveRejectedGroup } from "./leadLists.js";
 import { scrapeContactsLocally } from "./scraping/providers/localContactScraper.js";
+import { apifyConfigured } from "../lib/apify.js";
+import { placesApiKey, readEngineConfig, type EngineCapability, type EngineConfig, type ScrapeProvider } from "./scraping/engineConfig.js";
+import {
+  chooseProvider,
+  narrowInput,
+  runContactsJob,
+  runDiscoverJob,
+  type EngineJobResult,
+  type TargetOutcome,
+} from "./scraping/providerRouter.js";
 
 /**
  * Runs a configured Apify actor and turns its dataset into leads.
@@ -170,7 +180,8 @@ export class CaptureBudgetError extends Error {
  * shouldn't stop lead generation, and the run itself will fail loudly enough
  * if Apify is genuinely down.
  */
-export async function assertCanRun(config: CaptureConfig, sourceId?: string) {
+export async function assertCanRun(config: CaptureConfig, sourceId?: string, options: { apifyBudget?: boolean } = {}) {
+  await reapStalledEngineRuns();
   if (sourceId) {
     const active = await prisma.scraperRun.findFirst({ where: { sourceId, status: { in: ["QUEUED", "RUNNING"] } } });
     if (active) throw new ScrapeInProgressError();
@@ -179,7 +190,9 @@ export async function assertCanRun(config: CaptureConfig, sourceId?: string) {
   const running = await prisma.scraperRun.count({ where: { status: { in: ["QUEUED", "RUNNING"] } } });
   if (running >= config.maxConcurrentRuns) throw new CaptureBusyError(config.maxConcurrentRuns);
 
-  if (config.monthlyBudgetUsd != null) {
+  // The Apify budget is Apify's: a run on the internal engine spends none of
+  // it, so an exhausted budget stops Apify runs and fallbacks, not the engine.
+  if (options.apifyBudget !== false && config.monthlyBudgetUsd != null) {
     try {
       const usage = await getMonthlyUsage();
       if (usage.spentUsd >= config.monthlyBudgetUsd) {
@@ -190,22 +203,6 @@ export async function assertCanRun(config: CaptureConfig, sourceId?: string) {
       console.warn("[scraper] Could not read Apify usage, letting the run proceed:", (err as Error).message);
     }
   }
-}
-
-/**
- * Builds the input Apify actually receives: the source's own JSON with the
- * date and market tokens filled in, plus a proxy in whichever field this
- * actor declares for one (see captureConfig.proxyInput).
- */
-async function buildRunInput(source: ScraperSource, config: CaptureConfig) {
-  const input = applyInputTemplate(source.input ?? {}, new Date(), captureTokens(config)) as Record<string, unknown>;
-  const schema = await getActorSchema(source.actorId);
-  const proxy = proxyInput(config, schema, input);
-  return {
-    input: proxy ? { ...input, [proxy.field]: proxy.value } : input,
-    proxyField: proxy?.field ?? null,
-    schema,
-  };
 }
 
 /**
@@ -245,40 +242,230 @@ async function costCeiling(
   return { options: ceiling != null ? { maxTotalChargeUsd: ceiling } : {}, estimateUsd };
 }
 
-export async function runSource(sourceId: string, trigger: ScraperRunTrigger = "MANUAL") {
+export async function runSource(
+  sourceId: string,
+  trigger: ScraperRunTrigger = "MANUAL",
+  options: { provider?: ScrapeProvider | null } = {},
+) {
   if (costControlState().pauseBulk) throw new CapacityError("New scraping runs are paused by the hosting budget.", 429, 3600);
   const source = await prisma.scraperSource.findUnique({ where: { id: sourceId } });
   if (!source) throw new Error("Lead source not found");
 
   const config = await readCaptureConfig();
-  await assertCanRun(config, sourceId);
+  const templated = applyInputTemplate(source.input ?? {}, new Date(), captureTokens(config)) as Record<string, unknown>;
 
-  const { input, proxyField, schema } = await buildRunInput(source, config);
-  const { options: ceiling, estimateUsd } = await costCeiling(source, config, input, schema?.pricingModel, schema?.properties ?? null);
-
-  const run = await prisma.scraperRun.create({
-    data: { sourceId, trigger, status: "QUEUED", input: input as Prisma.InputJsonValue, estimateUsd },
+  // Which provider runs this, decided once and centrally (providerRouter.ts):
+  // the internal engine first for what it can do, Apify for everything else.
+  const engine = await readEngineConfig();
+  const placesKey = await placesApiKey();
+  const choice = chooseProvider({
+    actorId: source.actorId,
+    input: templated,
+    engine,
+    placesKey: Boolean(placesKey),
+    forced: options.provider ?? null,
   });
 
-  try {
-    // The caps go to Apify rather than being applied to the dataset after the
-    // fact, so the row limit saves money instead of only saving pipeline noise.
-    const apifyRun = await startWithProxyFallback(source.actorId, input, proxyField, { ...runOptions(config), ...ceiling });
-    const updated = await prisma.scraperRun.update({
-      where: { id: run.id },
-      data: { apifyRunId: apifyRun.id, datasetId: apifyRun.defaultDatasetId, status: toRunStatus(apifyRun.status) },
+  if (choice.provider === "python" && choice.capability) {
+    await assertCanRun(config, sourceId, { apifyBudget: false });
+    const run = await prisma.scraperRun.create({
+      data: {
+        sourceId,
+        trigger,
+        status: "QUEUED",
+        input: templated as Prisma.InputJsonValue,
+        estimateUsd: 0,
+        provider: "python",
+      },
     });
     await prisma.scraperSource.update({ where: { id: sourceId }, data: { lastRunAt: new Date() } });
-    void pollUntilDone(run.id).catch((err) => console.error(`[scraper] poll failed for run ${run.id}:`, err));
+    void runOnEngine(run.id, source, templated, config, engine, choice.capability, placesKey).catch((err) =>
+      failRun(run.id, `The internal engine stopped unexpectedly: ${(err as Error).message}`, source).catch(() => null),
+    );
+    return run;
+  }
+
+  await assertCanRun(config, sourceId);
+  const run = await prisma.scraperRun.create({
+    data: {
+      sourceId,
+      trigger,
+      status: "QUEUED",
+      input: templated as Prisma.InputJsonValue,
+      provider: "apify",
+      // Why Apify, when the engine could in principle have done it.
+      fallbackReason: choice.capability ? choice.reason : null,
+    },
+  });
+  await prisma.scraperSource.update({ where: { id: sourceId }, data: { lastRunAt: new Date() } });
+  return startApifyForRun(run.id, source, templated, config, { recordInput: true });
+}
+
+/**
+ * Starts the Apify half of a run: the whole run, or — after the engine — only
+ * the targets it was allowed to hand over. The caps go to Apify rather than
+ * being applied to the dataset after the fact, so the row limit saves money
+ * instead of only saving pipeline noise.
+ */
+async function startApifyForRun(
+  runId: string,
+  source: ScraperSource,
+  input: Record<string, unknown>,
+  config: CaptureConfig,
+  options: { recordInput?: boolean; engineFoundSome?: boolean } = {},
+): Promise<ScraperRun> {
+  try {
+    const schema = await getActorSchema(source.actorId);
+    const proxy = proxyInput(config, schema, input);
+    const proxyField = proxy?.field ?? null;
+    const runInput = proxy ? { ...input, [proxy.field]: proxy.value } : input;
+    const { options: ceiling, estimateUsd } = await costCeiling(source, config, runInput, schema?.pricingModel, schema?.properties ?? null);
+    const apifyRun = await startWithProxyFallback(source.actorId, runInput, proxyField, { ...runOptions(config), ...ceiling });
+    const updated = await prisma.scraperRun.update({
+      where: { id: runId },
+      data: {
+        apifyRunId: apifyRun.id,
+        datasetId: apifyRun.defaultDatasetId,
+        status: toRunStatus(apifyRun.status),
+        estimateUsd,
+        ...(options.recordInput ? { input: runInput as Prisma.InputJsonValue } : {}),
+      },
+    });
+    void pollUntilDone(runId).catch((err) => console.error(`[scraper] poll failed for run ${runId}:`, err));
     return updated;
   } catch (err) {
     const message = err instanceof ApifyError ? err.message : (err as Error).message;
     const failed = await prisma.scraperRun.update({
-      where: { id: run.id },
-      data: { status: "FAILED", error: message, finishedAt: new Date() },
+      where: { id: runId },
+      // What the engine already filed stays filed, and the run says so.
+      data: options.engineFoundSome
+        ? { status: "SUCCEEDED", error: `Apify could not take over the rest: ${message}`, finishedAt: new Date() }
+        : { status: "FAILED", error: message, finishedAt: new Date() },
     });
     await notify(failed, source);
     return failed;
+  }
+}
+
+// --- The internal engine ----------------------------------------------------
+
+/** Engine jobs this process is running, so a stop can kill the child process. */
+const engineJobs = new Map<string, AbortController>();
+
+/** An engine run older than this cannot still be going: every call is time-boxed well inside it. */
+const ENGINE_STALE_MS = 45 * 60_000;
+
+/**
+ * A deploy kills the child process with the server, and an engine run has no
+ * remote job to re-attach to the way an Apify run does. Left alone it would sit
+ * RUNNING for ever and, worse, block its source ("already running"). Nothing
+ * was charged for it, so it is closed with a reason and can simply be run again.
+ */
+async function reapStalledEngineRuns(): Promise<void> {
+  const stale = await prisma.scraperRun.findMany({
+    where: {
+      provider: "python",
+      apifyRunId: null,
+      status: { in: ["QUEUED", "RUNNING"] },
+      startedAt: { lt: new Date(Date.now() - ENGINE_STALE_MS) },
+    },
+    select: { id: true },
+  });
+  for (const run of stale) {
+    if (engineJobs.has(run.id)) continue;
+    await prisma.scraperRun.update({
+      where: { id: run.id },
+      data: {
+        status: "FAILED",
+        finishedAt: new Date(),
+        error: "Interrupted by a restart before the internal engine finished. Nothing was charged; run it again.",
+      },
+    });
+  }
+}
+
+function describeOutcomes(outcomes: TargetOutcome[]): string | null {
+  const notDone = outcomes.filter((o) => o.status !== "success" && o.status !== "partial");
+  if (!notDone.length) return null;
+  const shown = notDone.slice(0, 5).map((o) => `${o.target}: ${o.reason ?? o.status}`);
+  const more = notDone.length > shown.length ? ` (+${notDone.length - shown.length} more)` : "";
+  return `${notDone.length} of ${outcomes.length} not captured — ${shown.join("; ")}${more}`;
+}
+
+async function runOnEngine(
+  runId: string,
+  source: ScraperSource,
+  input: Record<string, unknown>,
+  config: CaptureConfig,
+  engine: EngineConfig,
+  capability: EngineCapability,
+  placesKey: string | null,
+): Promise<void> {
+  const controller = new AbortController();
+  engineJobs.set(runId, controller);
+  try {
+    await prisma.scraperRun.update({ where: { id: runId }, data: { status: "RUNNING" } });
+    const job: EngineJobResult =
+      capability === "contacts"
+        ? await runContactsJob(input, engine, { signal: controller.signal })
+        : await runDiscoverJob(input, engine, { signal: controller.signal, placesKey: placesKey ?? "", maxResults: source.maxItems });
+
+    const current = await prisma.scraperRun.findUnique({ where: { id: runId }, select: { status: true } });
+    if (!current || current.status === "ABORTED") return;
+
+    const succeeded = job.outcomes.filter((o) => o.status === "success" || o.status === "partial").length;
+    const handOver = job.outcomes.filter((o) => o.fallback).map((o) => o.target);
+
+    // Apify takes over only what the engine was allowed to hand over, and only
+    // if Apify is there and inside its budget.
+    let fallbackBlocked: string | null = null;
+    if (handOver.length) {
+      if (!(await apifyConfigured().catch(() => false))) fallbackBlocked = "no Apify token is saved";
+      else {
+        try {
+          await assertCanRun(config, undefined);
+        } catch (err) {
+          // The engine run itself counts as one running job; the concurrency
+          // limit is about starting new work, which this is not.
+          if (err instanceof CaptureBudgetError) fallbackBlocked = err.message;
+        }
+      }
+    }
+    const fallingBack = handOver.length > 0 && !fallbackBlocked;
+    const firstReason = job.outcomes.find((o) => o.fallbackReason)?.fallbackReason ?? null;
+    const fallbackReason = fallingBack
+      ? `${handOver.length} target(s) sent to Apify: ${firstReason}`
+      : fallbackBlocked
+        ? `Apify fallback not used: ${fallbackBlocked}.`
+        : firstReason;
+
+    await prisma.scraperRun.update({
+      where: { id: runId },
+      data: {
+        providerDetail: job.outcomes as unknown as Prisma.InputJsonValue,
+        fallbackReason,
+        ...(fallingBack ? { provider: "python+apify" } : {}),
+      },
+    });
+    console.log(
+      `[scraper] ${source.name}: engine ${capability} in ${job.durationMs}ms — ${succeeded}/${job.outcomes.length} target(s), ` +
+        `${job.items.length} row(s)${fallingBack ? `, ${handOver.length} handed to Apify` : ""}`,
+    );
+
+    const note = describeOutcomes(job.outcomes);
+    if (fallingBack) {
+      await recordIngest(runId, source, job.items.slice(0, source.maxItems), { final: false });
+      await startApifyForRun(runId, source, narrowInput(capability, input, handOver), config, { engineFoundSome: succeeded > 0 });
+      return;
+    }
+    await recordIngest(runId, source, job.items.slice(0, source.maxItems), {
+      final: true,
+      status: succeeded > 0 || job.outcomes.length === 0 ? "SUCCEEDED" : "FAILED",
+      note,
+      costUsd: 0,
+    });
+  } finally {
+    engineJobs.delete(runId);
   }
 }
 
@@ -309,6 +496,7 @@ async function startWithProxyFallback(
 export async function stopRun(runId: string) {
   const run = await prisma.scraperRun.findUnique({ where: { id: runId } });
   if (!run) throw new Error("Run not found");
+  engineJobs.get(runId)?.abort();
   if (run.apifyRunId) await abortRun(run.apifyRunId).catch(() => null);
   return prisma.scraperRun.update({
     where: { id: runId },
@@ -415,6 +603,7 @@ function sleep(ms: number) {
  * Railway restart would strand a scrape as RUNNING forever.
  */
 export async function resumeInterruptedRuns() {
+  await reapStalledEngineRuns().catch((err) => console.error("[scraper] could not close stalled engine runs:", (err as Error).message));
   const runs = await prisma.scraperRun.findMany({
     where: { status: { in: ["QUEUED", "RUNNING"] }, apifyRunId: { not: null } },
     select: { id: true },
@@ -452,19 +641,46 @@ export async function ingestRun(
     return;
   }
 
-  const { diagnostics, ...stats } = await ingestItems(items.slice(0, source.maxItems), source, runId);
+  await recordIngest(runId, source, items.slice(0, source.maxItems), { final: true, note, costUsd });
+}
+
+/**
+ * Files rows against a run and, when `final`, closes it: status, report and
+ * sequence enrolment. Counters are *added*, not set, because one run can be
+ * filed twice — the engine's rows, then Apify's for the targets it took over —
+ * and the second must not erase the first. Diagnostics are merged the same way.
+ */
+async function recordIngest(
+  runId: string,
+  source: ScraperSource,
+  items: Record<string, unknown>[],
+  options: { final: boolean; note?: string | null; costUsd?: number | null; status?: ScraperRunStatus },
+) {
+  const { diagnostics, ...stats } = await ingestItems(items, source, runId);
+  const previous = await prisma.scraperRun.findUnique({ where: { id: runId }, select: { diagnostics: true } });
+  const merged = mergeDiagnostics(previous?.diagnostics as RunDiagnostics | null | undefined, diagnostics);
+  const note = options.note ?? null;
 
   const finished = await prisma.scraperRun.update({
     where: { id: runId },
-    // A note means the status is already the one Apify reported (timed out,
-    // aborted); only a clean run gets promoted to SUCCEEDED here.
+    // A note on an Apify run means the status is already the one Apify
+    // reported (timed out, aborted); only a clean run gets promoted to
+    // SUCCEEDED. An engine run states its own status.
     data: {
-      ...stats,
-      status: note ? undefined : "SUCCEEDED",
-      error: note,
-      finishedAt: new Date(),
-      diagnostics: diagnostics as unknown as Prisma.InputJsonValue,
-      ...(costUsd != null ? { costUsd } : {}),
+      itemsFetched: { increment: stats.itemsFetched },
+      leadsCreated: { increment: stats.leadsCreated },
+      leadsUpdated: { increment: stats.leadsUpdated },
+      duplicates: { increment: stats.duplicates },
+      filtered: { increment: stats.filtered },
+      diagnostics: merged as unknown as Prisma.InputJsonValue,
+      ...(options.final
+        ? {
+            status: options.status ?? (note ? undefined : "SUCCEEDED"),
+            error: note,
+            finishedAt: new Date(),
+            ...(options.costUsd != null ? { costUsd: options.costUsd } : {}),
+          }
+        : {}),
     },
   });
   console.log(
@@ -472,19 +688,33 @@ export async function ingestRun(
       `${stats.leadsUpdated} updated, ${stats.duplicates} duplicate, ${stats.filtered} filtered out` +
       (note ? ` (${note})` : ""),
   );
+  if (!options.final) return;
   await notify(finished, source);
 
   // Anything new goes to whichever email sequences are watching for it. Only
   // leads *created* by this run carry its id — a re-scrape that merely enriches
   // an existing lead leaves `scraperRunId` where it was, so nobody is enrolled
   // twice for having been found again.
-  if (stats.leadsCreated > 0) {
+  if (finished.leadsCreated > 0) {
     const created = await prisma.lead.findMany({
       where: { scraperRunId: runId, status: { notIn: ["DISQUALIFIED", "LOST"] } },
       select: { id: true },
     });
     await enrolNewLeads(created.map((lead) => lead.id));
   }
+}
+
+function mergeDiagnostics(previous: RunDiagnostics | null | undefined, next: RunDiagnostics): RunDiagnostics {
+  if (!previous || typeof previous !== "object" || !Array.isArray(previous.dropped)) return next;
+  const shapes = { ...(previous.shapes ?? {}) };
+  for (const [shape, count] of Object.entries(next.shapes)) shapes[shape] = (shapes[shape] ?? 0) + count;
+  const dropped = previous.dropped.map((entry) => ({ ...entry }));
+  for (const entry of next.dropped) {
+    const same = dropped.find((d) => d.reason === entry.reason);
+    if (same) same.count += entry.count;
+    else dropped.push(entry);
+  }
+  return { shapes, dropped };
 }
 
 export interface IngestStats {

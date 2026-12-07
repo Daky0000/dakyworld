@@ -128,6 +128,10 @@ await new Promise((resolve) => server.once("listening", resolve));
 
 process.env.APIFY_BASE_URL = `http://127.0.0.1:${PORT}/v2`;
 process.env.APIFY_TOKEN = TOKEN;
+// This file proves the Apify path. Since the Python-first router, a website
+// capture would otherwise run on the internal engine (and fail DNS on the
+// fixtures' made-up domains); checks/scrapingEngineRuns.ts covers that path.
+process.env.SCRAPER_DEFAULT_PROVIDER = "apify";
 
 // Imported after the base is set. It would work anyway — every client here
 // reads its root per call — and that is itself the property `vendorBases`
