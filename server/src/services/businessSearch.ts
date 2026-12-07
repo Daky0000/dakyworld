@@ -1,7 +1,7 @@
 import { prisma } from "../lib/prisma.js";
 import { callModel } from "../lib/models/call.js";
 import { runSource } from "./scraperRunner.js";
-import { ENGINE_SOURCE_KEY } from "./scraping/providerRouter.js";
+import { ENGINE_ONLY_KEY, ENGINE_SOURCE_KEY } from "./scraping/providerRouter.js";
 import { CONTINENTS, WORLD, findCountry, placesIn, type Continent } from "./worldPlaces.js";
 
 /**
@@ -245,13 +245,17 @@ export async function resolveSearch(request: BusinessSearchRequest): Promise<Res
 }
 
 /** Resolves the search, creates a throwaway source for it and starts the run. */
-export async function startBusinessSearch(request: BusinessSearchRequest, resolved?: ResolvedSearch) {
+export async function startBusinessSearch(
+  request: BusinessSearchRequest,
+  resolved?: ResolvedSearch,
+  options: { name?: string; groupName?: string; trigger?: "MANUAL" | "SCHEDULED"; engineOnly?: boolean } = {},
+) {
   const search = resolved ?? (await resolveSearch(request));
   const maxResults = Math.max(5, Math.min(60, Math.floor(request.maxResults || 20)));
   const stamp = new Date().toISOString().slice(0, 16).replace("T", " ");
   const source = await prisma.scraperSource.create({
     data: {
-      name: `Find businesses · ${search.business} in ${search.location} · ${stamp}`,
+      name: `${options.name ?? "Find businesses"} · ${search.business} in ${search.location} · ${stamp}`,
       // The Maps actor's vocabulary, so the Apify fallback (if it is ever
       // needed) receives an input it already understands.
       actorId: "compass/crawler-google-places",
@@ -262,10 +266,11 @@ export async function startBusinessSearch(request: BusinessSearchRequest, resolv
         scrapeContacts: request.readWebsites,
         language: "en",
         [ENGINE_SOURCE_KEY]: "auto",
+        ...(options.engineOnly ? { [ENGINE_ONLY_KEY]: true } : {}),
       },
       preset: "GOOGLE_MAPS",
       leadSource: "WEB_SCRAPE",
-      groupName: `Find businesses · ${search.business} in ${search.location}`,
+      groupName: options.groupName ?? `Find businesses · ${search.business} in ${search.location}`,
       adhoc: true,
       enabled: true,
       scheduleEnabled: false,
@@ -275,7 +280,7 @@ export async function startBusinessSearch(request: BusinessSearchRequest, resolv
     },
   });
   try {
-    const run = await runSource(source.id, "MANUAL", { provider: "python" });
+    const run = await runSource(source.id, options.trigger ?? "MANUAL", { provider: "python" });
     return { run, search, maxResults };
   } catch (err) {
     // Refused before it started (paused, a limit): leave no empty source behind.

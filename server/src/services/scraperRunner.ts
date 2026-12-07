@@ -29,6 +29,7 @@ import {
   narrowInput,
   runContactsJob,
   runDiscoverJob,
+  engineOnly,
   stripEngineKeys,
   type EngineJobResult,
   type TargetOutcome,
@@ -286,6 +287,9 @@ export async function runSource(
     return run;
   }
 
+  if (engineOnly(templated)) {
+    throw new Error(`This search runs on the Python engine only, and the engine cannot take it (${choice.reason}). Check Settings → Lead capture → engine.`);
+  }
   await assertCanRun(config, sourceId);
   const run = await prisma.scraperRun.create({
     data: {
@@ -423,7 +427,8 @@ async function runOnEngine(
     // if Apify is there and inside its budget.
     let fallbackBlocked: string | null = null;
     if (handOver.length) {
-      if (!(await apifyConfigured().catch(() => false))) fallbackBlocked = "no Apify token is saved";
+      if (engineOnly(input)) fallbackBlocked = "this search is set to run on the Python engine only";
+      else if (!(await apifyConfigured().catch(() => false))) fallbackBlocked = "no Apify token is saved";
       else {
         try {
           await assertCanRun(config, undefined);

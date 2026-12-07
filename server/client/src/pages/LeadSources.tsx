@@ -16,6 +16,7 @@ import { BLANK_SOURCE, SourceEditor, type SourceDraft } from "../components/Sour
 import { Badge, Button, Card, Drawer, EmptyState, PageHeader, RelativeTime, StatusDot } from "../components/ui";
 import { QuickCapture } from "../components/QuickCapture";
 import { BusinessSearch } from "../components/BusinessSearch";
+import { TargetMarkets } from "../components/TargetMarkets";
 
 type TabKey = "quick" | "sources" | "runs" | "health";
 
@@ -339,6 +340,7 @@ export function LeadSources() {
       {/* TAB 1: QUICK CAPTURE */}
       {currentTab === "quick" && (
         <div className="space-y-6">
+          <TargetMarkets />
           <BusinessSearch />
           <QuickCapture />
 

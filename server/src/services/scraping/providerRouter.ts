@@ -38,6 +38,17 @@ export function engineCapabilityFor(actorId: string): EngineCapability | null {
 export const ENGINE_SOURCE_KEY = "dakyxEngineSource";
 export type DiscoverySource = "auto" | "places" | "osm";
 
+/**
+ * Set on a search that must run on the internal engine and nowhere else (the
+ * target markets): no Apify fallback, and a refusal rather than a quiet
+ * hand-over when the engine cannot take it.
+ */
+export const ENGINE_ONLY_KEY = "dakyxEngineOnly";
+
+export function engineOnly(input: Record<string, unknown>): boolean {
+  return input[ENGINE_ONLY_KEY] === true;
+}
+
 export function engineSourceOf(input: Record<string, unknown>): DiscoverySource | null {
   const value = input[ENGINE_SOURCE_KEY];
   return value === "auto" || value === "places" || value === "osm" ? value : null;
@@ -45,8 +56,8 @@ export function engineSourceOf(input: Record<string, unknown>): DiscoverySource 
 
 /** The input as an Apify actor should see it: without the OS's own markers. */
 export function stripEngineKeys(input: Record<string, unknown>): Record<string, unknown> {
-  if (!(ENGINE_SOURCE_KEY in input)) return input;
-  const { [ENGINE_SOURCE_KEY]: _drop, ...rest } = input;
+  if (!(ENGINE_SOURCE_KEY in input) && !(ENGINE_ONLY_KEY in input)) return input;
+  const { [ENGINE_SOURCE_KEY]: _drop, [ENGINE_ONLY_KEY]: _only, ...rest } = input;
   return rest;
 }
 

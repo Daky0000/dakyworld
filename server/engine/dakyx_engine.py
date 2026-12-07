@@ -616,6 +616,27 @@ OSM_TRADES: dict[str, list[str]] = {
     "recruit": ['office=employment_agency'],
     "telecom": ['office=telecommunication'],
     "shipping": ['office=logistics', 'office=courier'],
+    # The ten target markets (src/services/targetMarkets.ts). Each search term
+    # those markets rotate through should land on a tag here, because a name
+    # search only finds businesses that put the trade in their name.
+    "engineer": ['office=engineer'],
+    "contractor": ['craft=builder', 'office=construction_company'],
+    "tax advis": ['office=tax_advisor'],
+    "bookkeep": ['office=accountant'],
+    "manufactur": ['man_made=works', 'industrial=factory'],
+    "fabricat": ['craft=metal_construction', 'man_made=works'],
+    "freight": ['office=logistics'],
+    "haulage": ['office=logistics'],
+    "trucking": ['office=logistics'],
+    "wholesale": ['shop=wholesale'],
+    "distribut": ['shop=wholesale', 'office=logistics'],
+    "merchant": ['shop=trade', 'shop=wholesale'],
+    "letting": ['office=estate_agent'],
+    "property manag": ['office=property_management', 'office=estate_agent'],
+    "staffing": ['office=employment_agency'],
+    "employment agen": ['office=employment_agency'],
+    "training": ['amenity=training', 'office=educational_institution', 'amenity=college'],
+    "language school": ['amenity=language_school'],
 }
 # Words that say nothing about the trade, dropped before a name search.
 GENERIC_WORDS = {"agency", "agencies", "company", "companies", "services", "service", "business",

@@ -13,11 +13,14 @@ import {
   narrowInput,
   placeItem,
   stripEngineKeys,
+  engineOnly,
+  ENGINE_ONLY_KEY,
   ENGINE_SOURCE_KEY,
 } from "../src/services/scraping/providerRouter.js";
 import { runEngine } from "../src/services/scraping/pythonEngine.js";
 import { screenshotMayFallBack } from "../src/services/scraping/hybridScreenshotService.js";
 import { mapRow } from "../src/services/leadMapping.js";
+import { DEFAULT_STATE, MARKET_CITIES, TARGET_MARKETS, listName, listSlug, nextCountry, nextSearch } from "../src/services/targetMarkets.js";
 
 /**
  * The Python-first / Apify-fallback router. Needs no database, no key and no
@@ -84,6 +87,32 @@ const ok = (label: string) => {
   assert.deepEqual(stripEngineKeys(free), { searchStringsArray: ["dentists"], locationQuery: "Kumasi" });
   assert.equal(stripEngineKeys(free)[ENGINE_SOURCE_KEY], undefined);
   ok("the free business search runs on the engine without a Places key, and its marker never reaches Apify");
+
+  const only = { ...free, [ENGINE_ONLY_KEY]: true };
+  assert.equal(engineOnly(only), true);
+  assert.equal(engineOnly(free), false);
+  assert.deepEqual(stripEngineKeys(only), { searchStringsArray: ["dentists"], locationQuery: "Kumasi" });
+  ok("a Python-only search is marked as such, and neither marker reaches Apify");
+}
+
+// --- 1b. Target markets ------------------------------------------------------------
+{
+  assert.equal(TARGET_MARKETS.length, 10);
+  for (const market of TARGET_MARKETS) {
+    assert.equal(market.countries.length, 6, market.key);
+    for (const country of market.countries) assert.ok(MARKET_CITIES[country]?.length, `${market.key}: no cities for ${country}`);
+    assert.ok(listSlug(listName(market, "United Arab Emirates")).length < 80, `${market.key}: list slug would be cut`);
+  }
+  const market = TARGET_MARKETS[0];
+  const state = structuredClone(DEFAULT_STATE);
+  const seen = Array.from({ length: 7 }, () => nextCountry(market, state));
+  assert.deepEqual(seen.slice(0, 6), market.countries);
+  assert.equal(seen[6], market.countries[0]);
+  const a = nextSearch(market, "Canada", state);
+  const b = nextSearch(market, "Canada", state);
+  assert.notEqual(a.city, b.city);
+  assert.notEqual(a.search, b.search);
+  ok("ten markets of six countries, each with cities; rotation walks countries, cities and searches in turn");
 }
 
 // --- 2. Fallback policy -----------------------------------------------------------

@@ -12,6 +12,7 @@ import { isValidTimezone, parseScheduleTime, safeZone, zonedDateParts, zonedTime
 import { CaptureBudgetError, CaptureBusyError, pruneRunHistory, resumeInterruptedRuns, runSource } from "./scraperRunner.js";
 import { readCaptureConfig } from "./captureConfig.js";
 import { runDueHunts } from "./hunt/run.js";
+import { targetMarketsTick } from "./targetMarkets.js";
 import { billDuePlans } from "./carePlanBilling.js";
 import { dispatchDueEmails } from "./emailSender.js";
 import { dispatchDueMessages } from "./messageSender.js";
@@ -158,6 +159,8 @@ async function runTick(now = new Date()) {
     // separately is that no one of them may hold up an invoice. `runDueHunts`
     // returns as soon as it has started what is due; the cycles run behind it.
     runDueHunts(now),
+    // The ten target markets: queue the day's searches, start what fits.
+    targetMarketsTick(now),
     // Rehearsals nobody is watching any more. The screen drains its own run
     // while it is open; this is the floor under that, and it is what puts a
     // woken agent's autonomy back when the tab was closed part-way.

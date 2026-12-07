@@ -29,6 +29,17 @@ import {
   type ResolvedSearch,
 } from "../services/businessSearch.js";
 import { CONTINENTS, WORLD } from "../services/worldPlaces.js";
+import {
+  MARKET_CITIES,
+  TARGET_MARKETS,
+  TargetMarketError,
+  clearQueue,
+  drainQueue,
+  enqueue,
+  marketCounts,
+  mutateMarketState,
+  readMarketState,
+} from "../services/targetMarkets.js";
 
 /**
  * Quick capture: paste a link or say what you want, then confirm.
@@ -368,6 +379,92 @@ captureRouter.post("/business-search", async (req, res, next) => {
     if (err instanceof Error && /paused|already running|limit|budget/i.test(err.message)) {
       return res.status(409).json({ error: err.message });
     }
+    next(err);
+  }
+});
+
+// --- Target markets ----------------------------------------------------------
+// The ten industries and their countries, captured on the free engine. See
+// services/targetMarkets.ts.
+
+captureRouter.get("/target-markets", async (_req, res, next) => {
+  try {
+    const [state, counts, running] = await Promise.all([
+      readMarketState(),
+      marketCounts(),
+      prisma.scraperRun.findMany({
+        where: { status: { in: ["QUEUED", "RUNNING"] }, source: { name: { startsWith: "Target markets · " } } },
+        select: { id: true, source: { select: { name: true } } },
+      }),
+    ]);
+    res.json({
+      markets: TARGET_MARKETS.map((m) => ({ ...m, cities: Object.fromEntries(m.countries.map((c) => [c, MARKET_CITIES[c] ?? []])) })),
+      counts,
+      settings: {
+        daily: state.daily,
+        dailyAt: state.dailyAt,
+        dailyCountries: state.dailyCountries,
+        perSearch: state.perSearch,
+        readWebsites: state.readWebsites,
+      },
+      queue: state.queue,
+      running: running.map((r) => ({ id: r.id, name: r.source.name })),
+      history: state.history,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+const targetRunInput = z.object({
+  market: z.string().min(1).max(40),
+  /** A country name, "next" for the next in rotation, or "all". */
+  country: z.string().min(1).max(80).default("next"),
+});
+
+captureRouter.post("/target-markets/run", async (req, res, next) => {
+  try {
+    const body = targetRunInput.parse(req.body);
+    const queued = await enqueue(body.market, body.country, "MANUAL");
+    // Start what fits now; the scheduler starts the rest as slots free up.
+    const started = await drainQueue();
+    res.json({ queued, started });
+  } catch (err) {
+    if (err instanceof TargetMarketError) return res.status(400).json({ error: err.message });
+    next(err);
+  }
+});
+
+const targetSettingsInput = z.object({
+  daily: z.array(z.string().max(40)).max(TARGET_MARKETS.length).optional(),
+  dailyAt: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
+  dailyCountries: z.number().int().min(1).max(6).optional(),
+  perSearch: z.number().int().min(5).max(60).optional(),
+  readWebsites: z.boolean().optional(),
+});
+
+captureRouter.put("/target-markets/settings", async (req, res, next) => {
+  try {
+    const body = targetSettingsInput.parse(req.body);
+    const known = new Set(TARGET_MARKETS.map((m) => m.key));
+    const settings = await mutateMarketState((state) => {
+      if (body.daily) state.daily = body.daily.filter((k) => known.has(k));
+      if (body.dailyAt) state.dailyAt = body.dailyAt;
+      if (body.dailyCountries) state.dailyCountries = body.dailyCountries;
+      if (body.perSearch) state.perSearch = body.perSearch;
+      if (body.readWebsites != null) state.readWebsites = body.readWebsites;
+      return { state, result: { daily: state.daily, dailyAt: state.dailyAt, dailyCountries: state.dailyCountries, perSearch: state.perSearch, readWebsites: state.readWebsites } };
+    });
+    res.json({ settings });
+  } catch (err) {
+    next(err);
+  }
+});
+
+captureRouter.delete("/target-markets/queue", async (_req, res, next) => {
+  try {
+    res.json({ cleared: await clearQueue() });
+  } catch (err) {
     next(err);
   }
 });

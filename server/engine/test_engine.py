@@ -194,6 +194,23 @@ class EngineTests(unittest.TestCase):
         tags, _ = engine.osm_filters('x"];out;')
         self.assertNotIn('"]', tags[0][6:-3])
 
+    def test_target_market_searches_land_on_tags(self):
+        # The searches the ten target markets rotate through (targetMarkets.ts).
+        # A name search would only find firms with the trade in their name.
+        for query in ["construction companies", "civil engineering firms", "building contractors",
+                      "accountants", "accounting firms", "tax advisors", "bookkeeping services",
+                      "manufacturers", "fabrication workshops", "logistics companies",
+                      "freight forwarders", "haulage companies", "trucking companies", "wholesalers",
+                      "distributors", "builders merchants", "real estate agents",
+                      "property management companies", "letting agents", "medical clinics",
+                      "dental clinics", "physiotherapy clinics", "recruitment agencies",
+                      "staffing agencies", "employment agencies", "training providers",
+                      "private schools", "colleges", "language schools"]:
+            _, how = engine.osm_filters(query)
+            self.assertEqual(how, "tags", query)
+        # Facility management has no tag, so it is a deliberate name search.
+        self.assertEqual(engine.osm_filters("facilities management")[1], "name")
+
     def test_osm_rows_from_overpass_elements(self):
         payload = {"elements": [
             {"type": "node", "id": 1, "tags": {"name": "No Contact", "amenity": "dentist"}},

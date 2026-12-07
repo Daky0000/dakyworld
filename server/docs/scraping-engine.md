@@ -275,6 +275,36 @@ that day because the main server was busy.
 
 OSM data is ODbL. The panel shows the attribution.
 
+## 8b. Target markets
+
+The ten industries DakyXTech sells to, each with its six countries, live in
+`src/services/targetMarkets.ts` (`TARGET_MARKETS`, with business cities per
+country in `MARKET_CITIES`). The panel sits at the top of Capture Leads.
+
+- **One search is one term in one city.** "Find leads" takes the market's next
+  country in turn, or a chosen one, or all six. Each time it moves to the next
+  city in that country and the next search term, so repeated presses cover new
+  ground.
+- **One list per market and country**, for example
+  `Target markets · Construction & engineering · United Kingdom`. The counts
+  on the panel are read from those lists.
+- **Python only.** These sources carry `dakyxEngineOnly`. When a run fails it
+  stays failed and is never handed to Apify. If the engine cannot take the
+  search at all, `runSource` refuses rather than starting an Apify run.
+- **A queue, not a burst.** Requests go into one app setting
+  (`capture.targetMarkets`), written by compare-and-set because the API and
+  the worker can both drain it. The scheduler tick starts jobs while the
+  number running is under "runs at once". A busy refusal puts the job back at
+  the front of the queue.
+- **Every day.** A market on autopilot queues 1, 2, 3 or 6 countries once per
+  local day after the daily time.
+- **Every search term must land on an OSM tag.**
+  `test_target_market_searches_land_on_tags` in `engine/test_engine.py`
+  enforces this. Facility management is the one deliberate exception: no tag
+  exists for it, so it is a name search.
+- **A busy map server fails that one search.** The rotation has already moved
+  on, so the next turn covers the next city; failed searches are not retried.
+
 ## 9. Open items and manual steps
 
 1. **Places API key.** Until one is saved, scheduled Maps sources stay on Apify. Find businesses uses OpenStreetMap without one. The key
