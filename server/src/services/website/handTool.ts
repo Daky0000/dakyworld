@@ -232,6 +232,187 @@ function dwHandTool(api) {
     }
     return false;
   }
+  /* A carousel nobody packaged: a site's own slider, recognised by shape.
+   *
+   * The arrow is anything pressable whose label, class, id, title or data-*
+   * attribute names say next or previous (the arrows on most hand-built
+   * sliders say it only in an aria-label or a data-next attribute). Near it is
+   * a set of two or more slides: alike children (one tag, a shared class),
+   * never a row of buttons, which is the dots. A dot itself, one of such a row
+   * with one marked, jumps to its slide. The set moves in one of four ways:
+   *  - one slide carries a class the others don't (active, is-active,
+   *    current…): move that class, and the site's own CSS shows it;
+   *  - one slide is visible and the rest hidden: show the next, hide this;
+   *  - the slides lie stacked on one another: raise the next to the top;
+   *  - the slides overflow a strip that clips them: slide the strip across.
+   * The dots, where there are any, follow.
+   */
+  var MARKS = ["active", "is-active", "current", "is-current", "selected", "is-selected", "visible", "is-visible", "show", "on"];
+  function direction(control) {
+    var names = "";
+    for (var a = 0; a < control.attributes.length; a++) {
+      var attr = control.attributes[a];
+      names += " " + attr.name;
+      if (attr.name === "aria-label" || attr.name === "title" || attr.name === "class" || attr.name === "id") names += " " + attr.value;
+    }
+    var text = (control.textContent || "").trim();
+    if (text.length <= 3) names += " " + text;
+    names = names.toLowerCase();
+    if (/next|forward|right|›|→|»|>/.test(names) && !/prev|back|left/.test(names)) return 1;
+    if (/prev|previous|back|left|‹|←|«|</.test(names)) return -1;
+    return 0;
+  }
+  function slideSets(scope, control) {
+    var sets = [];
+    var nodes = [scope].concat(all("*", scope).slice(0, 800));
+    for (var i = 0; i < nodes.length; i++) {
+      var parent = nodes[i];
+      if (/^(SCRIPT|STYLE|SVG|G|UL|OL|NAV|SELECT|P|H1|H2|H3|H4|A|BUTTON|SPAN)$/i.test(parent.tagName) && !/slide|track|carousel|slider/i.test(typeof parent.className === "string" ? parent.className : "")) continue;
+      var kids = [];
+      // The arrows' own row is never the slides.
+      for (var k = 0; k < parent.children.length; k++) {
+        var kid = parent.children[k];
+        if (!/^(SCRIPT|STYLE|TEMPLATE)$/.test(kid.tagName) && !kid.contains(control)) kids.push(kid);
+      }
+      if (kids.length < 2 || !alike(kids)) continue;
+      // A row of buttons is the dots, not the slides.
+      if (pressable(kids)) continue;
+      sets.push({ track: parent, slides: kids, area: parent.getBoundingClientRect().width * parent.getBoundingClientRect().height });
+    }
+    // The biggest first: the slides, not a pair of labels inside one of them.
+    sets.sort(function (a, b) { return b.area - a.area; });
+    return sets;
+  }
+  // Slides are made alike: one tag, and a class they all share. A box whose
+  // children are a viewport and a footer is not a set of slides.
+  function alike(kids) {
+    var tag = kids[0].tagName;
+    var shared = null;
+    for (var i = 0; i < kids.length; i++) {
+      if (kids[i].tagName !== tag) return false;
+      var list = Array.prototype.slice.call(kids[i].classList);
+      if (shared === null) shared = list;
+      else shared = shared.filter(function (c) { return list.indexOf(c) !== -1; });
+    }
+    if (shared && shared.length) return true;
+    // Unclassed children count only where the parent says it holds slides.
+    for (var j = 0; j < kids.length; j++) if (kids[j].classList.length) return false;
+    var holder = kids[0].parentElement;
+    return /slide|track|carousel|slider/i.test(holder && typeof holder.className === "string" ? holder.className : "");
+  }
+  function pressable(kids) {
+    for (var i = 0; i < kids.length; i++) if (!kids[i].matches("button, [role='button'], [role='tab'], input")) return false;
+    return true;
+  }
+  // The dots beside the slides follow them: a row of buttons, one per slide,
+  // one of them marked.
+  function syncDots(scope, count, to) {
+    var nodes = [scope].concat(all("*", scope).slice(0, 800));
+    for (var i = 0; i < nodes.length; i++) {
+      var kids = Array.prototype.slice.call(nodes[i].children);
+      if (kids.length !== count || !pressable(kids)) continue;
+      var mark = markOf(kids);
+      if (!mark) continue;
+      for (var k = 0; k < kids.length; k++) {
+        setClass(kids[k], mark.cls, k === to);
+        if (kids[k].hasAttribute("aria-current")) setAttr(kids[k], "aria-current", k === to ? "true" : "false");
+        if (kids[k].hasAttribute("aria-selected")) setAttr(kids[k], "aria-selected", k === to ? "true" : "false");
+      }
+      return;
+    }
+  }
+  function markOf(slides) {
+    for (var m = 0; m < MARKS.length; m++) {
+      var marked = -1, count = 0;
+      for (var i = 0; i < slides.length; i++) if (slides[i].classList.contains(MARKS[m])) { marked = i; count += 1; }
+      if (count === 1) return { cls: MARKS[m], at: marked };
+    }
+    return null;
+  }
+  function shaped(target) {
+    var control = target.closest("button, a, [role='button'], [tabindex], [data-next], [data-prev], [class*='arrow'], [class*='next'], [class*='prev']");
+    if (!control) return false;
+    var step = direction(control);
+    // A dot: one of a row of alike buttons, one per slide.
+    var jump = -1, dots = 0;
+    if (!step && control.parentElement) {
+      var row = Array.prototype.slice.call(control.parentElement.children);
+      if (row.length > 1 && alike(row) && pressable(row) && markOf(row)) { jump = row.indexOf(control); dots = row.length; }
+    }
+    if (!step && jump < 0) return false;
+    function aim(from, count) { return jump >= 0 ? jump : ((from + step) % count + count) % count; }
+    var scope = control.parentElement;
+    for (var up = 0; scope && up < 6; up++, scope = scope.parentElement) {
+      var sets = slideSets(scope, control);
+      for (var s = 0; s < sets.length; s++) {
+        var track = sets[s].track, slides = sets[s].slides;
+        if (jump >= 0 && slides.length !== dots) continue;
+        var saved = parseInt(track.getAttribute("data-dw-slide") || "", 10);
+        // 1. A class marks the slide on show.
+        var mark = markOf(slides);
+        if (mark) {
+          var to = aim(isNaN(saved) ? mark.at : saved, slides.length);
+          setAttr(track, "data-dw-slide", String(to));
+          for (var i = 0; i < slides.length; i++) {
+            if (slides[i].getAttribute("data-dw-hand-id")) rule(slides[i], "");
+            setClass(slides[i], mark.cls, i === to);
+            if (slides[i].hasAttribute("aria-hidden")) setAttr(slides[i], "aria-hidden", i === to ? "false" : "true");
+          }
+          if (window.getComputedStyle(slides[to]).display === "none") show(slides[to], []);
+          syncDots(scope, slides.length, to);
+          return true;
+        }
+        // 2. One slide shows and the rest are hidden.
+        var showing = [];
+        for (var v = 0; v < slides.length; v++) if (visible(slides[v])) showing.push(v);
+        if (showing.length === 1) {
+          var from = isNaN(saved) ? showing[0] : saved;
+          var next = aim(from, slides.length);
+          if (next === from) return true;
+          setAttr(track, "data-dw-slide", String(next));
+          hide(slides[from], []);
+          show(slides[next], []);
+          syncDots(scope, slides.length, next);
+          return true;
+        }
+        // 3. The slides lie stacked on one another: show one on top.
+        if (showing.length > 1 && slides.length > 1) {
+          var a = slides[0].getBoundingClientRect(), b = slides[1].getBoundingClientRect();
+          if (a.width > 40 && Math.abs(a.left - b.left) < 2 && Math.abs(a.top - b.top) < 2) {
+            var shown = aim(isNaN(saved) ? 0 : saved, slides.length);
+            setAttr(track, "data-dw-slide", String(shown));
+            for (var z = 0; z < slides.length; z++) rule(slides[z], z === shown ? "opacity:1!important;visibility:visible!important;z-index:3!important;" : "opacity:0!important;z-index:1!important;");
+            syncDots(scope, slides.length, shown);
+            return true;
+          }
+        }
+        // 4. A strip wider than the window it is clipped by.
+        var clipped = track.scrollWidth > track.clientWidth + 4;
+        var clipper = clipped ? track : track.parentElement;
+        if (!clipped && clipper && clipper.scrollWidth > clipper.clientWidth + 4) clipped = true;
+        if (clipped && showing.length > 1) {
+          var overflow = window.getComputedStyle(clipper).overflowX;
+          if (overflow === "auto" || overflow === "scroll") {
+            clipper.scrollBy({ left: step * Math.max(120, slides[0].getBoundingClientRect().width), behavior: "smooth" });
+            return true;
+          }
+          var at = isNaN(saved) ? 0 : saved;
+          var room = Math.max(0, track.scrollWidth - (clipper === track ? track.clientWidth : clipper.clientWidth));
+          var target2 = jump >= 0 ? jump : at + step;
+          if (target2 < 0) target2 = slides.length - 1;
+          var offset = slides[Math.min(target2, slides.length - 1)].getBoundingClientRect().left - slides[0].getBoundingClientRect().left;
+          if (offset > room + 1 && step > 0 && at > 0 && slides[at].getBoundingClientRect().left - slides[0].getBoundingClientRect().left >= room - 1) { target2 = 0; offset = 0; }
+          offset = Math.min(Math.max(0, offset), room);
+          setAttr(track, "data-dw-slide", String(target2 % slides.length));
+          rule(track, "transform:translate3d(" + (-offset) + "px,0,0)!important;");
+          syncDots(scope, slides.length, target2 % slides.length);
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
   // A strip that scrolls sideways, moved by an arrow next to it.
   function scroller(target) {
     var control = target.closest("button, [role='button'], a");
@@ -406,7 +587,7 @@ function dwHandTool(api) {
     // The page's own boxes: typing into them goes nowhere and harms nothing.
     if (target.closest("input, textarea, select, label")) return;
     event.preventDefault();
-    if (carousel(target) || elementor(target) || tabs(target) || bootstrap(target) || disclosure(target) || submenu(target) || menuButton(target) || scroller(target)) {
+    if (carousel(target) || shaped(target) || elementor(target) || tabs(target) || bootstrap(target) || disclosure(target) || submenu(target) || menuButton(target) || scroller(target)) {
       event.stopPropagation();
       api.post({ type: "hand", handled: true });
       return;

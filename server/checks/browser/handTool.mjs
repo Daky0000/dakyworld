@@ -29,6 +29,11 @@ const RAW = `<html><head><style>
 <div role="tablist"><button role="tab" id="t1" aria-selected="true" aria-controls="p1">One</button><button role="tab" id="t2" aria-selected="false" aria-controls="p2">Two</button></div>
 <div role="tabpanel" id="p1">Panel one</div><div role="tabpanel" id="p2" hidden><h2 id="t2h">Second panel</h2></div>
 <div class="swiper"><div class="swiper-wrapper"><div class="swiper-slide swiper-slide-active">A</div><div class="swiper-slide">B</div></div><div class="swiper-button-next">next</div></div>
+<style>.he-slides{position:relative;display:grid}.he-slide{grid-area:1/1;opacity:0;visibility:hidden;transition:opacity .2s}.he-slide.active{opacity:1;visibility:visible}</style>
+<div class="hero"><div class="he-slides"><article class="he-slide active" aria-hidden="false"><h3>Event one</h3><p><span>Mon</span><span>Accra</span></p></article><article class="he-slide" aria-hidden="true"><h3>Event two</h3><p><span>Tue</span><span>Kumasi</span></p></article></div>
+<div class="he-nav"><div class="he-dots"><button class="he-dot active"><i></i></button><button id="he-dot2" class="he-dot"><i></i></button></div><div class="he-arrows"><button data-he-prev aria-label="Previous event"><svg viewBox="0 0 16 16"><path d="M13 8H3"/></svg></button><button id="he-next" data-he-next aria-label="Next event"><svg viewBox="0 0 16 16" width="16" height="16"><path d="M3 8h10"/></svg></button></div></div></div>
+<div class="carousel" style="overflow:hidden"><div class="carousel-viewport" style="overflow:hidden;width:400px"><div class="carousel-track" style="display:flex;gap:10px"><div class="card" style="flex:0 0 195px;height:40px">S1</div><div class="card" style="flex:0 0 195px;height:40px">S2</div><div class="card" style="flex:0 0 195px;height:40px">S3</div><div class="card" style="flex:0 0 195px;height:40px">S4</div></div></div>
+<div class="carousel-nav"><button data-prev aria-label="Previous">p</button><button id="c-next" data-next aria-label="Next">n</button></div><div class="carousel-foot"><p>Footer line</p></div></div>
 <div id="box"><p>Box text</p><button aria-expanded="false" aria-controls="boxm">More</button><ul id="boxm" hidden><li>Hidden item</li></ul></div>
 <button id="custom" class="js-magic">Magic</button>
 <div style="height:600px"></div>
@@ -133,6 +138,28 @@ try {
   await page.waitForTimeout(500);
   const moved = await inFrame(".swiper-wrapper").evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).m41);
   check("and the track slides across by one slide", Math.round(moved) === -300, String(moved));
+
+  // Hand-built sliders, shaped as on the Africon site: a class that marks the
+  // slide on show, and a strip clipped by its window, both with arrows that
+  // say next only in an aria-label and a data attribute. The arrows sit beside
+  // a row of dots, and the strip's box also holds a footer: the first version
+  // moved the dots, and slid the whole box, and both said "handled".
+  await inFrame("#he-next svg").click();
+  check("a hand-built slider moves its active class to the next slide", (await inFrame(".he-slide >> nth=1").getAttribute("class")).includes("active") && !(await inFrame(".he-slide >> nth=0").getAttribute("class")).includes("active"));
+  check("and swaps which slide is hidden from screen readers", (await inFrame(".he-slide >> nth=1").getAttribute("aria-hidden")) === "false");
+  await page.waitForTimeout(300);
+  check("and the second slide is the one showing", await shown(".he-slide >> nth=1"));
+  check("and the dots follow the slide", (await inFrame("#he-dot2").getAttribute("class")).includes("active") && !(await inFrame(".he-dot >> nth=0").getAttribute("class")).includes("active"));
+  await inFrame(".he-dot >> nth=0").click();
+  check("a dot jumps to its own slide", (await inFrame(".he-slide >> nth=0").getAttribute("class")).includes("active") && !(await inFrame(".he-slide >> nth=1").getAttribute("class")).includes("active"));
+  check("and the box around the strip is never the thing moved", await inFrame(".carousel").evaluate((el) => getComputedStyle(el).transform === "none"));
+  const stripAt = () => inFrame(".carousel-track").evaluate((el) => Math.round(new DOMMatrix(getComputedStyle(el).transform).m41));
+  await inFrame("#c-next").click();
+  check("a clipped strip slides across by one card", (await stripAt()) === -205, String(await stripAt()));
+  await inFrame("#c-next").click();
+  check("and stops where the last card is in view", (await stripAt()) === -410, String(await stripAt()));
+  await inFrame("#c-next").click();
+  check("and goes back to the start after the end", (await stripAt()) === 0, String(await stripAt()));
 
   // A control nothing can work.
   await inFrame("#custom").click();
