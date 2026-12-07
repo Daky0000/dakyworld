@@ -139,7 +139,14 @@ try {
     check("with the dead target only", handed.length === 1 && handed[0] === dead, handed);
     check("and never the site that refused us", !handed.includes(walled), handed);
     check("the run records both providers", run?.provider === "python+apify", run?.provider);
-    check("both providers' leads are counted on the one run", run?.leadsCreated === 2, run?.leadsCreated);
+    // The good site was filed by the first scenario, so here it is a
+    // duplicate; what matters is that Apify's ingest added to the engine's
+    // counters instead of replacing them.
+    check("both providers' rows are counted on the one run", run?.itemsFetched === 2 && run?.duplicates === 1 && run?.leadsCreated === 1, {
+      items: run?.itemsFetched,
+      duplicates: run?.duplicates,
+      created: run?.leadsCreated,
+    });
     const detail = (run?.providerDetail as Array<{ target: string; status: string; fallback: boolean }>) ?? [];
     const walledOutcome = detail.find((o) => o.target === walled);
     check("the refusal is recorded as blocked, not handed over", walledOutcome?.status === "blocked" && walledOutcome.fallback === false, walledOutcome);

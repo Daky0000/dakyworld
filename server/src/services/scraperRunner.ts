@@ -432,7 +432,12 @@ async function runOnEngine(
       }
     }
     const fallingBack = handOver.length > 0 && !fallbackBlocked;
-    const firstReason = job.outcomes.find((o) => o.fallbackReason)?.fallbackReason ?? null;
+    // A technical failure's reason first: it is the one a switch or a missing
+    // token changes. A refusal's reason never changes, so it comes last.
+    const firstReason =
+      job.outcomes.find((o) => o.fallbackReason && o.status !== "blocked")?.fallbackReason ??
+      job.outcomes.find((o) => o.fallbackReason)?.fallbackReason ??
+      null;
     const fallbackReason = fallingBack
       ? `${handOver.length} target(s) sent to Apify: ${firstReason}`
       : fallbackBlocked
