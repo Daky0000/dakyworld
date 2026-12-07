@@ -56,12 +56,54 @@ export interface EmptyListOptions {
   autoOnly?: boolean;
 }
 
+export const REJECTED_LEADS_GROUP = {
+  name: "Rejected leads",
+  slug: "rejected-leads",
+  tag: "rejected",
+  description: "Leads rejected during Apify capture or lead hunts, kept here instead of being deleted.",
+} as const;
+
+function isUniqueViolation(err: unknown): boolean {
+  return typeof err === "object" && err !== null && (err as { code?: string }).code === "P2002";
+}
+
+/**
+ * Finds or creates the dedicated list/category for rejected leads.
+ *
+ * Shared by Apify capture (`scraperRunner`) and lead hunts (`hunt/run`) so
+ * every rejected lead lands in one predictable bucket instead of being deleted
+ * or mixed into active capture lists.
+ */
+export async function resolveRejectedGroup(): Promise<string> {
+  try {
+    const group = await prisma.leadGroup.upsert({
+      where: { slug: REJECTED_LEADS_GROUP.slug },
+      update: {},
+      create: {
+        name: REJECTED_LEADS_GROUP.name,
+        slug: REJECTED_LEADS_GROUP.slug,
+        autoCreated: true,
+        description: REJECTED_LEADS_GROUP.description,
+        tags: [REJECTED_LEADS_GROUP.tag],
+      },
+    });
+    return group.id;
+  } catch (err) {
+    if (isUniqueViolation(err)) {
+      const existing = await prisma.leadGroup.findUnique({ where: { slug: REJECTED_LEADS_GROUP.slug } });
+      if (existing) return existing.id;
+    }
+    throw err;
+  }
+}
+
 /** The empty lists, split by whether they can be removed. */
 export async function findEmptyLists(options: EmptyListOptions = {}): Promise<EmptyListSweep> {
   const groups = await prisma.leadGroup.findMany({
     where: {
       leads: { none: {} },
-      NOT: { tags: { hasSome: ["africon"] } },
+      slug: { not: REJECTED_LEADS_GROUP.slug },
+      NOT: { tags: { hasSome: ["africon", REJECTED_LEADS_GROUP.tag] } },
       ...(options.autoOnly ? { autoCreated: true } : {}),
       ...(options.olderThanMs ? { createdAt: { lt: new Date(Date.now() - options.olderThanMs) } } : {}),
     },

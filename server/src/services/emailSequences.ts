@@ -367,7 +367,9 @@ export async function enrolNewLeads(leadIds: string[]): Promise<number> {
     });
     if (sequences.length === 0) return 0;
 
-    const leads = await prisma.lead.findMany({ where: { id: { in: leadIds }, contactEmail: { not: null } } });
+    const leads = await prisma.lead.findMany({
+      where: { id: { in: leadIds }, contactEmail: { not: null }, status: { notIn: ["DISQUALIFIED", "LOST"] } },
+    });
     let enrolled = 0;
 
     for (const sequence of sequences) {

@@ -791,7 +791,7 @@ export const TOOLS: ToolDefinition<any, any>[] = [
       return (
         `Hunt under "${thesis.name}": search, then look at up to ${thesis.leadsPerRun} business(es) — research, audit, ` +
         `a picture of the homepage and a read of it — and judge each against ${thesis.qualifiers.length} test(s). ` +
-        `Anything scoring under ${thesis.minScore} is ${thesis.deleteRejected ? "deleted from the pipeline" : "marked disqualified"}.`
+        `Anything scoring under ${thesis.minScore} is kept in "Rejected leads" and marked disqualified.`
       );
     },
     run: async (input) => {

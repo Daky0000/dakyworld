@@ -500,9 +500,7 @@ export function Hunts() {
                 = <span className="font-medium text-ink">{thesis.perDay}</span> audited a day
               </span>
               <span>kept at {thesis.minScore}+</span>
-              <span className={thesis.deleteRejected ? "text-danger-text" : undefined}>
-                {thesis.deleteRejected ? "rejected leads are deleted" : "rejected leads are kept, marked disqualified"}
-              </span>
+              <span>rejected leads are kept in “Rejected leads”</span>
               {thesis.source ? (
                 <span>searches with “{thesis.source.name}”</span>
               ) : (

@@ -343,7 +343,7 @@ huntsRouter.post("/:key/enabled", async (req, res, next) => {
       ...describe(updated),
       note: enabled
         ? `Running. ${updated.runTimes.length} time(s) a day, up to ${updated.leadsPerRun} business(es) each — about ${perDay} audited a day. ` +
-          `Anything scoring under ${updated.minScore} is ${updated.deleteRejected ? "deleted from the pipeline" : "marked disqualified"}.`
+          `Anything scoring under ${updated.minScore} is kept in "Rejected leads" and marked disqualified.`
         : "Stopped. Nothing further will run on its own; anything already in flight finishes.",
     });
   } catch (err) {

@@ -60,7 +60,7 @@ export async function reportRun(run: ScraperRun, source: ScraperSource): Promise
     `Rows read:  ${run.itemsFetched}`,
     `New leads:  ${run.leadsCreated}`,
     `Enriched:   ${run.leadsUpdated} existing`,
-    `Filtered:   ${run.filtered} below the score floor of ${source.minScore}, or unusable`,
+    `Filtered:   ${run.filtered} stored in Rejected leads (below score floor of ${source.minScore}, closed, or unusable)`,
     run.costUsd != null ? `Cost:       $${run.costUsd.toFixed(2)}${run.estimateUsd != null ? ` (estimated $${run.estimateUsd.toFixed(2)})` : ""}` : "",
     // The account of what happened to the rows that didn't make it. This is
     // the difference between "0 new leads" and "0 new leads, all forty were
@@ -68,7 +68,7 @@ export async function reportRun(run: ScraperRun, source: ScraperSource): Promise
     describeDropped(run.diagnostics as RunDiagnostics | null),
     run.error ? `\nWhat went wrong:\n${run.error}` : "",
     clean && run.leadsCreated === 0 && run.itemsFetched > 0
-      ? `\nEvery row was filtered out. Either the score floor of ${source.minScore} is too high for this segment, or the businesses were already in the pipeline.`
+      ? `\nEvery row was below the score floor of ${source.minScore}, closed, or already in the pipeline (rejected leads were stored in Rejected leads).`
       : "",
     clean && run.itemsFetched === 0
       ? "\nThe actor returned no rows at all — usually the search terms or the location in the actor input."

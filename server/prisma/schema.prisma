@@ -1226,14 +1226,9 @@ model LeadThesis {
   routePriority Int     @default(2)
   routeAgentKey String?
 
-  /// Whether a business that fails is deleted or merely marked.
-  ///
-  /// Deleting is the Owner's instruction and the default: an unqualified lead
-  /// left in the pipeline is noise every list has to filter past. The row that
-  /// records the rejection (`LeadVerdict`) outlives the lead deliberately, so
-  /// tomorrow's hunt recognises the same business and does not pay to audit it
-  /// twice.
-  deleteRejected Boolean @default(true)
+  /// Legacy flag — rejected leads are kept in the "Rejected leads" list and
+  /// marked DISQUALIFIED rather than deleted.
+  deleteRejected Boolean @default(false)
 
   enabled   Boolean   @default(false)
   lastRunAt DateTime?

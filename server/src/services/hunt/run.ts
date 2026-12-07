@@ -3,7 +3,7 @@ import { prisma } from "../../lib/prisma.js";
 import { parseScheduleTime, safeZone, zonedDateParts, zonedTimeToUtc } from "../../lib/timezone.js";
 import { CaptureBudgetError, CaptureBusyError, ScrapeInProgressError, runSource } from "../scraperRunner.js";
 import { prepareLeads } from "../leadPrep.js";
-import { deleteLeads } from "../leadBulk.js";
+import { REJECTED_LEADS_GROUP, resolveRejectedGroup } from "../leadLists.js";
 import { registerTags } from "../leadTags.js";
 import { recordCreated } from "../agents/state.js";
 import { judge, type Judgement } from "./judge.js";
@@ -232,7 +232,7 @@ async function cycle(thesis: LeadThesis, record: LeadHunt): Promise<HuntOutcome>
   // silent `continue` here is how five businesses looked at became a hunt that
   // reported on two and called itself a success.
   let unjudgeable = 0;
-  const toDelete: string[] = [];
+  let rejectedGroupId: string | null = null;
 
   for (const lead of batch) {
     const prep = byLead.get(lead.id) ?? null;
@@ -259,7 +259,7 @@ async function cycle(thesis: LeadThesis, record: LeadHunt): Promise<HuntOutcome>
     } catch (err) {
       // A judge that could not run is not a verdict. The lead stays exactly
       // where it is and the next hunt tries again — the one outcome that is
-      // never allowed here is deleting a business because a model was down.
+      // never allowed here is losing a business because a model was down.
       console.error(`[hunt] could not judge ${lead.id}:`, (err as Error).message);
       unjudgeable += 1;
       continue;
@@ -274,27 +274,10 @@ async function cycle(thesis: LeadThesis, record: LeadHunt): Promise<HuntOutcome>
       if (await route(thesis, lead, verdict)) routed += 1;
     } else if (verdict.verdict === "REJECTED") {
       rejected += 1;
-      if (thesis.deleteRejected) toDelete.push(lead.id);
-      else await prisma.lead.update({ where: { id: lead.id }, data: { status: "DISQUALIFIED", winLossReason: verdict.reason } });
+      rejectedGroupId ??= await resolveRejectedGroup();
+      await rejectLead(thesis, lead.id, verdict, rejectedGroupId);
     } else {
       undecided += 1;
-    }
-  }
-
-  // 6. The deletions, in one pass. `deleteLeads` keeps back anything with a
-  //    priced document against it and says which — the tombstone is already
-  //    written either way, so a business kept back is still never re-audited.
-  let deleted = 0;
-  const keptBack: string[] = [];
-  if (toDelete.length > 0) {
-    const result = await deleteLeads({ ids: toDelete });
-    deleted = result.deleted;
-    for (const kept of result.keptWithProposals) keptBack.push(kept.name);
-    if (deleted > 0) {
-      await prisma.leadVerdict.updateMany({
-        where: { huntId: record.id, leadId: { in: toDelete }, verdict: "REJECTED" },
-        data: { deleted: true },
-      });
     }
   }
 
@@ -305,8 +288,8 @@ async function cycle(thesis: LeadThesis, record: LeadHunt): Promise<HuntOutcome>
     rejected,
     undecided,
     unjudgeable,
-    deleted,
-    keptBack,
+    deleted: 0,
+    keptBack: [],
     routed,
     skipped,
     costUsd,
@@ -373,7 +356,7 @@ export function huntReport(counts: {
     unjudgeable > 0
       ? `${unjudgeable} could not be judged at all — the model was not reachable. They keep their place and the next hunt looks again.`
       : null,
-    deleted > 0 ? `${deleted} removed from the pipeline.` : null,
+    deleted > 0 ? `${deleted} removed from the pipeline.` : rejected > 0 ? `${rejected} moved to ${REJECTED_LEADS_GROUP.name}.` : null,
     keptBack.length > 0 ? `Kept back because a proposal names them: ${keptBack.join(", ")}.` : null,
     routed > 0 ? `${routed} handed on for the next step.` : null,
     skipped > 0 ? `${skipped} skipped — already judged under this thesis.` : null,
@@ -516,6 +499,23 @@ async function acceptLead(thesis: LeadThesis, leadId: string, verdict: Judgement
       leadScore: Math.max(verdict.score, lead?.leadScore ?? 0),
       tags,
       discoveryNotes: undefined,
+    },
+  });
+}
+
+/** What happens to a business that does not fit: kept in "Rejected leads", marked disqualified, and tagged. */
+async function rejectLead(thesis: LeadThesis, leadId: string, verdict: Judgement, rejectedGroupId: string) {
+  const huntTag = `hunt:${thesis.key}`;
+  await registerTags([REJECTED_LEADS_GROUP.tag, huntTag]).catch(() => null);
+  const lead = await prisma.lead.findUnique({ where: { id: leadId }, select: { tags: true } });
+  const tags = [...new Set([...(lead?.tags ?? []), REJECTED_LEADS_GROUP.tag, huntTag])];
+  await prisma.lead.update({
+    where: { id: leadId },
+    data: {
+      status: "DISQUALIFIED",
+      groupId: rejectedGroupId,
+      winLossReason: verdict.reason,
+      tags,
     },
   });
 }

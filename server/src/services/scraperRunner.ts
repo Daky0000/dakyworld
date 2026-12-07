@@ -20,6 +20,7 @@ import { enrolNewLeads } from "./emailSequences.js";
 import { captureTokens, proxyInput, readCaptureConfig, runOptions, type CaptureConfig } from "./captureConfig.js";
 import { reportRun } from "./captureNotify.js";
 import { registerTags } from "./leadTags.js";
+import { REJECTED_LEADS_GROUP, resolveRejectedGroup } from "./leadLists.js";
 import { scrapeContactsLocally } from "./scraping/providers/localContactScraper.js";
 
 /**
@@ -478,7 +479,10 @@ export async function ingestRun(
   // an existing lead leaves `scraperRunId` where it was, so nobody is enrolled
   // twice for having been found again.
   if (stats.leadsCreated > 0) {
-    const created = await prisma.lead.findMany({ where: { scraperRunId: runId }, select: { id: true } });
+    const created = await prisma.lead.findMany({
+      where: { scraperRunId: runId, status: { notIn: ["DISQUALIFIED", "LOST"] } },
+      select: { id: true },
+    });
     await enrolNewLeads(created.map((lead) => lead.id));
   }
 }
@@ -545,6 +549,7 @@ export async function ingestItems(
   };
 
   const groupId = items.length ? await resolveGroup(source) : null;
+  let rejectedGroupId: string | null = null;
   const fieldMap = (source.fieldMap ?? null) as Record<string, string> | null;
 
   for (const item of items) {
@@ -559,7 +564,10 @@ export async function ingestItems(
 
     if (mapped.closed) {
       stats.filtered += 1;
-      noteDrop(stats.diagnostics, `Marked permanently or temporarily closed, so not a prospect (read as ${describeShape(shape)}).`, item);
+      const rejectionReason = `Marked permanently or temporarily closed (read as ${describeShape(shape)}).`;
+      noteDrop(stats.diagnostics, `${rejectionReason} Stored in ${REJECTED_LEADS_GROUP.name}.`, item);
+      rejectedGroupId ??= await resolveRejectedGroup();
+      await upsertRejectedLead(mapped, scoreLead(mapped), source, runId, rejectedGroupId, rejectionReason, item);
       continue;
     }
 
@@ -588,11 +596,14 @@ export async function ingestItems(
 
     if (score < source.minScore) {
       stats.filtered += 1;
+      const rejectionReason = `Scored ${score}, below this source's minimum of ${source.minScore}.`;
       noteDrop(
         stats.diagnostics,
-        `Scored ${score}, below this source's minimum of ${source.minScore}. Usually means no email, no phone and no website came back.`,
+        `${rejectionReason} Usually means no email, no phone and no website came back — stored in ${REJECTED_LEADS_GROUP.name}.`,
         item,
       );
+      rejectedGroupId ??= await resolveRejectedGroup();
+      await upsertRejectedLead(mapped, score, source, runId, rejectedGroupId, rejectionReason, item);
       continue;
     }
 
@@ -780,6 +791,105 @@ async function upsertLead(
     leadScore: Math.max(existing.leadScore, score),
     scraperSourceId: existing.scraperSourceId ?? source.id,
     groupId: existing.groupId ?? groupId,
+  };
+
+  const changed = didEnrich(existing, mapped);
+  await prisma.lead.update({ where: { id: existing.id }, data: enrichment });
+  return changed ? "updated" : "unchanged";
+}
+
+/**
+ * Stores a lead rejected during Apify capture in the dedicated "Rejected leads"
+ * category (`status: DISQUALIFIED`) instead of discarding it.
+ *
+ * If the business already exists in the pipeline as an active lead, we never
+ * demote it or move it out of its working list.
+ */
+async function upsertRejectedLead(
+  mapped: NormalizedLead,
+  score: number,
+  source: ScraperSource,
+  runId: string | null,
+  rejectedGroupId: string,
+  rejectionReason: string,
+  raw: Record<string, unknown>,
+): Promise<UpsertOutcome> {
+  const dedupeKey = buildDedupeKey(mapped);
+  const tags = await registerTags([...mapped.tags, REJECTED_LEADS_GROUP.tag]);
+
+  const base = {
+    contactName: mapped.contactName,
+    contactEmail: mapped.contactEmail,
+    contactPhone: mapped.contactPhone,
+    companyName: mapped.companyName,
+    website: mapped.website,
+    address: mapped.address,
+    city: mapped.city,
+    region: mapped.region,
+    country: mapped.country,
+    category: mapped.category,
+    rating: mapped.rating,
+    reviewsCount: mapped.reviewsCount,
+    latitude: mapped.latitude,
+    longitude: mapped.longitude,
+    socialLinks: (mapped.socialLinks ?? undefined) as Prisma.InputJsonValue | undefined,
+    externalId: mapped.externalId,
+    discoveryNotes: mapped.discoveryNotes,
+    tags,
+    enrichment: raw as Prisma.InputJsonValue,
+    source: source.leadSource as LeadSource,
+    captureMethod: "APIFY" as const,
+    leadScore: score,
+    scraperSourceId: source.id,
+    scraperRunId: runId,
+    groupId: rejectedGroupId,
+    status: "DISQUALIFIED" as const,
+    winLossReason: rejectionReason,
+  };
+
+  if (!dedupeKey) {
+    await prisma.lead.create({ data: { ...base, dedupeKey: null } });
+    return "created";
+  }
+
+  let existing = await prisma.lead.findUnique({ where: { dedupeKey } });
+  if (!existing) {
+    try {
+      await prisma.lead.create({ data: { ...base, dedupeKey } });
+      return "created";
+    } catch (err) {
+      if (!isUniqueViolation(err)) throw err;
+      existing = await prisma.lead.findUnique({ where: { dedupeKey } });
+      if (!existing) throw err;
+    }
+  }
+
+  // Never demote an existing active lead — leave its status and list untouched.
+  if (existing.status !== "DISQUALIFIED") return "unchanged";
+
+  const enrichment: Prisma.LeadUncheckedUpdateInput = {
+    contactEmail: existing.contactEmail ?? mapped.contactEmail,
+    contactPhone: existing.contactPhone ?? mapped.contactPhone,
+    companyName: existing.companyName ?? mapped.companyName,
+    website: existing.website ?? mapped.website,
+    address: existing.address ?? mapped.address,
+    city: existing.city ?? mapped.city,
+    region: existing.region ?? mapped.region,
+    country: existing.country ?? mapped.country,
+    category: existing.category ?? mapped.category,
+    latitude: existing.latitude ?? mapped.latitude,
+    longitude: existing.longitude ?? mapped.longitude,
+    externalId: existing.externalId ?? mapped.externalId,
+    discoveryNotes: existing.discoveryNotes ?? mapped.discoveryNotes,
+    rating: mapped.rating ?? existing.rating,
+    reviewsCount: mapped.reviewsCount ?? existing.reviewsCount,
+    socialLinks: (mapped.socialLinks ?? existing.socialLinks ?? undefined) as Prisma.InputJsonValue | undefined,
+    enrichment: raw as Prisma.InputJsonValue,
+    tags: Array.from(new Set([...existing.tags, ...tags])),
+    leadScore: Math.max(existing.leadScore, score),
+    scraperSourceId: existing.scraperSourceId ?? source.id,
+    groupId: existing.groupId ?? rejectedGroupId,
+    winLossReason: existing.winLossReason ?? rejectionReason,
   };
 
   const changed = didEnrich(existing, mapped);
