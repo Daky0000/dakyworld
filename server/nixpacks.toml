@@ -1,7 +1,9 @@
 [phases.setup]
 # python3 runs the internal scraping engine (engine/dakyx_engine.py, standard
 # library only — no pip step). The OS degrades to Apify if it is missing.
-nixPkgs = ["nodejs_22", "python3"]
+# The Website cloner (engine/redesigner/redesign.py) also needs Pillow and
+# Beautiful Soup; they come with the interpreter from Nix, since there is no pip.
+nixPkgs = ["nodejs_22", "(python3.withPackages (ps: [ ps.pillow ps.beautifulsoup4 ]))"]
 
 [variables]
 NPM_CONFIG_PRODUCTION = "false"

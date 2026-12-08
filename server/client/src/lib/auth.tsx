@@ -12,6 +12,8 @@ export type CurrentUser = {
   roleName: string | null;
   /** External accounts are limited to explicitly assigned websites. */
   external?: boolean;
+  /** The Owner role itself (server: accessRole.superAdmin), for owner-only screens like the Website cloner. */
+  owner?: boolean;
   /**
    * Everything this person may do, resolved by the server.
    *

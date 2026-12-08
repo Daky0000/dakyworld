@@ -16,6 +16,18 @@ export function isAdminUser(user: CurrentUser | null, can: (permission: string) 
   return can("team.access") || can("settings.view");
 }
 
+/** The Owner role only: no permission, role name or tick opens it. The API checks the same. */
+export function OwnerGuard({ children }: { children: ReactNode }) {
+  const { user } = useAuth();
+  if (user?.owner && !user.external) return <>{children}</>;
+  return (
+    <Card className="mx-auto max-w-lg p-8 text-center mt-12">
+      <h1 className="font-display text-[22px] font-medium tracking-[-.03em]">Page not found</h1>
+      <Link to="/" className="mt-6 inline-flex rounded-full bg-ink px-5 py-2.5 text-[12px] font-semibold text-white transition hover:bg-ink/85">Back</Link>
+    </Card>
+  );
+}
+
 export function AdminGuard({ children }: { children: ReactNode }) {
   const { user, can } = useAuth();
   if (isAdminUser(user, can)) return <>{children}</>;

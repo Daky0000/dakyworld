@@ -11,7 +11,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { currentSurface, setPageTitle } from "../lib/surface";
 
-type NavEntry = { to: string; label: string; end?: boolean; needs?: string; adminOnly?: boolean };
+type NavEntry = { to: string; label: string; end?: boolean; needs?: string; adminOnly?: boolean; ownerOnly?: boolean };
 
 /**
  * Names for the screens no menu item covers, so the bar and the tab title never
@@ -41,6 +41,7 @@ const SCREEN_NAMES: Array<[RegExp, string]> = [
   [/^\/orders/, "Orders"],
   [/^\/customers/, "Customers"],
   [/^\/demos/, "Demos"],
+  [/^\/website-cloner/, "Website cloner"],
 ];
 type NavGroup = { title: string; items: NavEntry[] };
 
@@ -106,6 +107,7 @@ const navGroups: NavGroup[] = [
       { to: "/website/sites", label: "Client Portal", needs: "website.view" },
       { to: "/website", label: "Website Builder", needs: "website.view" },
       { to: "/products/pricing", label: "Product Pricing", needs: "website.view" },
+      { to: "/website-cloner", label: "Website cloner", ownerOnly: true },
       { to: "/team", label: "Team Access", needs: "team.view" },
       { to: "/settings", label: "Settings", needs: "settings.view" },
     ],
@@ -177,15 +179,17 @@ export function Layout() {
   });
   const marketing = products.data?.marketing;
   const isAdmin = isAdminUser(user, can);
+  const owner = Boolean(user?.owner && !user.external);
 
   const allowed = (item: NavEntry) => {
     if (item.adminOnly && !isAdmin) return false;
+    if (item.ownerOnly && !owner) return false;
     return (item.to === "/website" || item.to === "/website/sites")
       ? Boolean(client || can("website.view") || websites.data?.length)
       : !client && (!item.needs || can(item.needs));
   };
   const groups: NavGroup[] = client
-    ? [{ title: "Your workspace", items: [...CLIENT_NAV.filter(item => !item.needs || websites.data?.some(site => site.capabilities?.[item.needs!])).map(item => ({ to: item.to, label: item.label })), ...(editorSurface && can("demos.view") ? [{ to: "/demos", label: "Demos" }] : [])] }]
+    ? [{ title: "Your workspace", items: [...CLIENT_NAV.filter(item => !item.needs || websites.data?.some(site => site.capabilities?.[item.needs!])).map(item => ({ to: item.to, label: item.label })), ...(editorSurface && can("demos.view") ? [{ to: "/demos", label: "Demos" }] : []), ...(editorSurface && owner ? [{ to: "/website-cloner", label: "Website cloner" }] : [])] }]
     : navGroups.map(group => ({ ...group, items: group.items.filter(allowed) })).filter(group => group.items.length);
   const visibleGroups = groups.map(group => ({ ...group, items: group.items.filter(item => `${group.title} ${item.label}`.toLowerCase().includes(filter.toLowerCase())) })).filter(group => group.items.length);
   const current = groups.flatMap(group => group.items).filter(item => item.to === "/" ? location.pathname === "/" : location.pathname.startsWith(item.to)).sort((a, b) => b.to.length - a.to.length)[0];

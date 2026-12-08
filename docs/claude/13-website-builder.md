@@ -2381,3 +2381,16 @@ page, and the page roles.
   template literal: no backticks or dollar-brace in it.
 - Normal saves don't reload the frame, so what the hand opened stays open for
   the mouse. Undo, a merge or a structure change reloads the frame and closes it.
+
+## Website cloner (8 Dec 2026, Owner only)
+
+Takes the look of one website and every page of another, and makes a new website in the editor from them. There is no agent and no model in the path. server/engine/redesigner/redesign.py does the work. It is the redesigner first written for the Kullmann rebuild, and it runs as a child process from services/siteCloner.ts.
+
+- **Who can use it.** Only the Owner role (ccessRole.superAdmin), on the OS and on the editor. The menu shows "Website cloner" at /website-cloner. The API is /api/website/cloner, and its ownerOnly gate answers 404 to every other account, external ones included. /users/me now carries owner for the menu.
+- **Flow.** Starting a run spawns python3 -I redesign.py --no-serve in a temporary folder, and the log is streamed to the screen. When it finishes, the ZIP goes through nalyzeImportPackage and commitSitePackage (the same path as a person's own upload). That creates a site clone-<host> with settings.cloner = { designUrl, contentUrl }. The person who started the run becomes its MANAGER. "Export as ZIP" (exportSiteZip) gives back the site as it stands in the editor, drafts included. Its hosted addresses are rewritten to relative files, and each file is read from its row or from R2.
+- **Bounds.** One run at a time. Hard limit of 45 minutes. The page ceiling defaults to 60, with 500 at most. The environment is an allowlist. The script refuses private, loopback and link-local addresses on every redirect (_check_url), and any response over 40 MB.
+- **Dependencies.** Pillow and Beautiful Soup come from Nix (python3.withPackages in 
+ixpacks.toml). There is no pip step. If they are missing, the screen says so.
+- **Jobs live in memory.** A restart forgets a running job and its original ZIP. Imported sites stay.
+- Check: 
+px tsx checks/siteCloner.ts. With CLONER_LIVE=1 and an unreachable DATABASE_URL, it runs the real script through the job runner.

@@ -74,6 +74,8 @@ function publicUser(user: {
     roleId: user.accessRole?.id ?? null,
     roleName: user.accessRole?.name ?? null,
     external: Boolean(user.accessRole?.external),
+    // The Owner role itself, for the few screens no permission can open (Website cloner).
+    owner: Boolean(user.accessRole?.superAdmin) && !user.accessRole?.external,
     permissions: [...effectivePermissions(user)].sort(),
     // Which tours and welcome steps this person has already seen, so a guide
     // finished on one device is not offered again on another.

@@ -51,6 +51,7 @@ import { captureRouter } from "./routes/capture.js";
 import { toolsRouter } from "./routes/tools.js";
 import { costsRouter } from "./routes/costs.js";
 import { agentRequestsRouter } from "./routes/agentRequests.js";
+import { siteClonerRouter } from "./routes/siteCloner.js";
 import { approvalsRouter } from "./routes/approvals.js";
 import { slackHealth } from "./services/slackHealth.js";
 import { screenshotActorReady } from "./services/apifyScreenshot.js";
@@ -360,6 +361,8 @@ app.use("/api/mcp", mcpRouter);
 // The client-facing websites this system publishes. Beside the delivery
 // modules rather than under Settings: editing a page is somebody's daily work,
 // not a configuration screen.
+// Owner-only Website cloner; ahead of the website router so none of its routes shadow it.
+app.use("/api/website/cloner", siteClonerRouter);
 app.use("/api/website", websiteRouter);
 const freelancerWorkspaceRouter = Router();
 registerWebsiteFreelancerWorkspaceRoutes(freelancerWorkspaceRouter);
