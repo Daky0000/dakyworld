@@ -1,11 +1,12 @@
 /**
  * Website cloner: one site's pages, redesigned in another site's look.
  *
- * Owner-only test tool (Dan, 8 Dec 2026). It runs `engine/redesigner/redesign.py`
- * — the redesigner first written for the Kullmann rebuild — as a child process,
- * with no model and no agent anywhere in the path. The script crawls the
- * content site, reads the design site's colours, fonts and corner radius, and
- * writes one redesigned page per original page into a ZIP. That ZIP then goes
+ * Owner-only test tool (Dan, 8 Dec 2026). It runs `engine/redesigner/layoutclone.py`
+ * as a child process, with no model and no agent anywhere in the path. The
+ * script copies the design site's home page whole (its HTML, stylesheets,
+ * fonts and pictures: the layout and design system), crawls the content site,
+ * and writes every content page into that layout, section by section, into a
+ * ZIP. There is no built-in template: the reference is the only layout. That ZIP then goes
  * through the same whole-site import a person's own upload does
  * (`commitSitePackage`), so the result opens in the editor as a website of its
  * own, and `exportSiteZip` gives the site back as a ZIP after editing.
@@ -17,7 +18,7 @@
  *  - the environment is an allowlist, never `process.env` — the script reads
  *    other people's pages and has no reason to hold the database URL or keys;
  *  - the script itself refuses private, loopback and link-local addresses,
- *    on every redirect too (`_check_url` in redesign.py).
+ *    on every redirect too (`_check_url` in sitefetch.py).
  *
  * Jobs live in memory. A restart forgets a running job and the ZIPs it made;
  * the imported sites are in the database and stay.
@@ -40,7 +41,7 @@ import { analyzeImportPackage } from "./websitePackageImport.js";
 import { commitSitePackage, compoundPagePart } from "./websiteSitePackage.js";
 import type { WebsiteActor } from "./websiteActor.js";
 
-const SCRIPT = fileURLToPath(new URL("../../engine/redesigner/redesign.py", import.meta.url));
+const SCRIPT = fileURLToPath(new URL("../../engine/redesigner/layoutclone.py", import.meta.url));
 const HARD_TIMEOUT_MS = 45 * 60_000;
 const MAX_LOG_LINES = 400;
 const KEEP_JOBS = 10;
@@ -305,7 +306,7 @@ async function importJob(job: InternalJob) {
   job.zipBytes = (await fs.stat(job.zipPath)).size;
   // The site folder is no longer needed once the ZIP exists.
   rmSync(path.join(job.workDir, "site"), { recursive: true, force: true });
-  rmSync(path.join(job.workDir, "redesigns"), { recursive: true, force: true });
+  rmSync(path.join(job.workDir, "clones"), { recursive: true, force: true });
   pushLog(job, `Adding the redesigned site to the editor (${(job.zipBytes / 1024 / 1024).toFixed(1)} MB)...`);
   let siteId: string | null = null;
   try {

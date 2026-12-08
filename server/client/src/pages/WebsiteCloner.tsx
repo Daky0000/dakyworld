@@ -58,7 +58,7 @@ function DownloadLink({ href, children }: { href: string; children: string }) {
 
 /**
  * Website cloner. Owner only (server: routes/siteCloner.ts). Takes the look of
- * one site and every page of another, through engine/redesigner/redesign.py —
+ * one site and every page of another, through engine/redesigner/layoutclone.py —
  * no agent, no model — and adds the result to the editor as a website.
  */
 export function WebsiteCloner() {
@@ -94,7 +94,7 @@ export function WebsiteCloner() {
       <PageHeader
         eyebrow="Owner only"
         title="Website cloner"
-        subtitle="Takes the look of one website (colours, fonts, corner rounding, light or dark) and rebuilds every page of another website in it. A Python script does the work, so no agent or model is used. The result opens in the editor as a website of its own, and you can export it as a ZIP."
+        subtitle="Copies one website's layout, design system, fonts and pictures, and rebuilds every page of another website inside it, section by section. There is no built-in template: the site you give is the only layout used. A Python script does the work, so no agent or model is used. The result opens in the editor as a website of its own, and you can export it as a ZIP."
       />
 
       {data && !data.readiness.ready && (
@@ -103,7 +103,7 @@ export function WebsiteCloner() {
 
       <Card className="p-6">
         <form onSubmit={submit} className="grid gap-5 sm:grid-cols-2">
-          <Field label="Site to clone the design from" hint="Its colours, fonts and corner rounding are used.">
+          <Field label="Site to clone the design from" hint="Its home page is copied: layout, header, footer, styles, fonts and pictures. None of its words are kept.">
             <input className="input w-full" value={designUrl} onChange={(event) => setDesignUrl(event.target.value)} placeholder="https://stille.framer.website" required inputMode="url" />
           </Field>
           <Field label="Site to redesign" hint="Its pages, text, pictures, videos and links are kept.">
@@ -119,7 +119,7 @@ export function WebsiteCloner() {
           </div>
           {start.error && <p className="text-sm text-danger-text sm:col-span-2">{start.error instanceof Error ? start.error.message : "Could not start."}</p>}
         </form>
-        <p className="mt-4 text-xs text-muted">Only redesign sites whose content you have the right to use. Sites that build their pages with JavaScript, and sites with expired certificates, cannot be read.</p>
+        <p className="mt-4 text-xs text-muted">Only redesign sites whose content you have the right to use. Sites that build their pages with JavaScript, and sites with expired certificates, cannot be read. Reference sites whose sections only appear through scroll animations (some Framer templates) come out with gaps.</p>
       </Card>
 
       {overview.error && <Notice tone="danger">{overview.error instanceof Error ? overview.error.message : "Could not load the cloner."}</Notice>}

@@ -40,7 +40,7 @@ if (process.env.CLONER_LIVE === "1") {
   const ready = await clonerReadiness();
   console.log("readiness:", ready);
   assert.ok(ready.ready, ready.detail);
-  const job = await startCloneJob({ designUrl: "https://stille.framer.website", contentUrl: "http://info.cern.ch", maxPages: 4, userId: "nobody" });
+  const job = await startCloneJob({ designUrl: "https://heritage-template.webflow.io", contentUrl: "http://info.cern.ch", maxPages: 4, userId: "nobody" });
   let current = getJob(job.id)!;
   while (current.status === "running") {
     await new Promise((resolve) => setTimeout(resolve, 1000));
