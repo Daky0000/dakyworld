@@ -51,6 +51,8 @@ const VERIFICATION = {
   yandex: "",
   /* Naver Search Advisor: searchadvisor.naver.com → HTML tag. */
   naver: "",
+  /* Google Business Profile website verification (11 Dec 2026). */
+  businessProfile: "-PygiffqPM6VBmRmKeXWzyCIPHoY0oRrJiLAgBKC6UU",
 };
 
 /**
@@ -727,6 +729,7 @@ function headBlock(page, title, description, faq) {
     ...(VERIFICATION.bing ? [`<meta name="msvalidate.01" content="${attr(VERIFICATION.bing)}">`] : []),
     ...(VERIFICATION.yandex ? [`<meta name="yandex-verification" content="${attr(VERIFICATION.yandex)}">`] : []),
     ...(VERIFICATION.naver ? [`<meta name="naver-site-verification" content="${attr(VERIFICATION.naver)}">`] : []),
+    ...(VERIFICATION.businessProfile ? [`<meta name="business-profile-verification" content="${attr(VERIFICATION.businessProfile)}">`] : []),
     ``,
     `<meta property="og:type" content="${isArticle ? "article" : "website"}">`,
     ...(isArticle
