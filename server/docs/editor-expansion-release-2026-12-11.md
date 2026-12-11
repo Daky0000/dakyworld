@@ -47,3 +47,11 @@ Browser checks cover failed-save Back navigation, browser-restart recovery, reta
 Server typecheck, check-harness typecheck, server compilation and the client production build passed. The full local server run passed 219 of 222 check files; the three failures (hosting fallback expectation, route introspection and integration-fixture isolation) were corrected and each passed on rerun. The browser run passed 30 of 32 files; the two corrected paths passed on rerun, with the final editor expansion check also passing after the responsive-panel correction. Optional cache HTTP integration still requires its separate dedicated database/Redis fixture, as before.
 
 The credential scan and whitespace check passed. Integration fixture failures no longer print Authorization values. No customer draft was published, no real charge was made, and no paid AI request was needed for these checks.
+
+### Observed production rollout
+
+API and worker successfully deployed `cd21ffce4435ab5a7c60997cbe897def8254666b`. At 22:15 UTC on 11 December 2026, the production check confirmed the new migration, checkpoint and presence tables, asset-folder column and separately loaded editor assets. Paystack remained live, all six historical test purchases remained preserved, the production live-only filter was active, and uploaded source execution remained disabled.
+
+Post-deployment readiness returned HTTP 200 with the database up and a two-second worker heartbeat. Desktop (1440 px) and phone (390 px) sign-in smoke checks returned HTTP 200, fitted the viewport and reported zero browser runtime errors. The unauthenticated checkpoint endpoint returned HTTP 401. Public product copy was verified live. The local test PostgreSQL instance was shut down cleanly.
+
+The release CI passed typecheck/build, the full browser job, dependency policy, credential scanning and website metadata/link checks. The full database CI job was still running when this entry was written; its final result is available in [the release CI run](https://github.com/Daky0000/dakyworld/actions/runs/48886597819).
