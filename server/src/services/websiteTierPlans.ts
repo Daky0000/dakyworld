@@ -21,6 +21,7 @@ import {
   type Entitlement,
 } from "./websiteEntitlement.js";
 import { priceFor, type PlanCurrency } from "./websitePricing.js";
+import { productionPaymentFilter } from "../lib/paymentMode.js";
 import { chargeNote, creditsFor, OutOfCredits, settleCredits, type Answered } from "./aiCredits.js";
 import { editingLockedForNonPayment } from "./websiteDunning.js";
 import { fetchWebsiteBytes } from "../lib/websiteFetch.js";
@@ -648,6 +649,7 @@ export async function computeUserStorageAndUsage(req: WebsiteActor, siteId?: str
  * Enforces Media Library storage quota and max upload file size for the user's tier plan.
  */
 export async function assertMediaStorageAllowance(req: WebsiteActor, incomingBytes: number, siteId?: string, kind: "image" | "video" | "quota-only" = "image"): Promise<void> {
+  await assertEditingNotPaused(req, siteId);
   const status = await computeUserStorageAndUsage(req, siteId);
   const { plan, storage } = status;
 
@@ -682,6 +684,7 @@ export function recordMediaStorageAdded(_req: WebsiteActor, _addedBytes: number)
  * Enforces monthly HTML / Page import allowance for the user's tier plan.
  */
 export async function assertImportAllowance(req: WebsiteActor, siteId?: string): Promise<void> {
+  await assertEditingNotPaused(req, siteId);
   const status = await computeUserStorageAndUsage(req, siteId);
   const { plan, usage } = status;
   if (usage.importsUsed >= plan.importsLimit) {
@@ -747,8 +750,16 @@ const PAUSED_FOR_NON_PAYMENT =
  * editing and publishing alike. The published website is untouched and stays
  * online; see services/websiteDunning.ts for why that line is where it is.
  */
-export async function assertEditingNotPaused(req: WebsiteActor, siteId?: string): Promise<void> {
+async function requirePaidWebsiteAccess(req: WebsiteActor, siteId?: string) {
   const identity = await resolveSiteEntitlement(req, siteId);
+  if (productionPaymentFilter().paymentMode && req.dbUser?.accessRole?.external && identity.source === "default") {
+    throw new WebsiteError(402, "A paid live subscription or an active retainer is required to edit this website.");
+  }
+  return identity;
+}
+
+export async function assertEditingNotPaused(req: WebsiteActor, siteId?: string): Promise<void> {
+  const identity = await requirePaidWebsiteAccess(req, siteId);
   if (await editingLockedForNonPayment(identity.purchaseId)) throw new WebsiteError(402, PAUSED_FOR_NON_PAYMENT);
 }
 
@@ -770,6 +781,7 @@ export async function assertEditingNotPaused(req: WebsiteActor, siteId?: string)
  * it was allowed on.
  */
 export async function assertEditAllowance(req: WebsiteActor, siteId?: string, pages?: PageEditStamp | PageEditStamp[]): Promise<EditAllowance> {
+  await assertEditingNotPaused(req, siteId);
   const status = await computeUserStorageAndUsage(req, siteId);
   const { plan, usage } = status;
   const now = new Date();
@@ -854,6 +866,7 @@ export async function assertTierFeatureAccess(
 ): Promise<void> {
   const status = await computeUserStorageAndUsage(req, siteId);
   const { plan, features, usage } = status;
+  await requirePaidWebsiteAccess(req, siteId);
 
   const featureLabels: Record<keyof TierFeatureFlags, { name: string; minPlan: string }> = {
     visualEditor: { name: "Visual Editor", minPlan: tierLabels("EDITOR", status.pricing.currency).upgrade },

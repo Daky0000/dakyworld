@@ -2,12 +2,13 @@ import { createHash, randomUUID } from "node:crypto";
 import { prisma } from "../lib/prisma.js";
 import { getStripe } from "../lib/stripe.js";
 import { stripeMinorAmount } from "../lib/stripeMoney.js";
+import { assertPaymentMode } from "../lib/paymentMode.js";
 import { settleFromProvider, settleStripeInvoice } from "./payments.js";
 
 /** Store identifiers only; neither callback bodies nor payment credentials belong in this inbox. */
-export async function enqueuePaymentEvent(provider: "stripe" | "hubtel", deliveryId: string, reference: string) {
+export async function enqueuePaymentEvent(provider: "stripe" | "hubtel", deliveryId: string, reference: string, paymentMode = "live") {
   const id = createHash("sha256").update(`${provider}:${deliveryId}`).digest("hex");
-  await prisma.paymentWebhookEvent.upsert({ where: { id }, update: {}, create: { id, provider, reference } });
+  await prisma.paymentWebhookEvent.upsert({ where: { id }, update: {}, create: { id, provider, reference, paymentMode } });
 }
 
 export async function reconcileStripeSession(reference: string) {
@@ -18,6 +19,7 @@ export async function reconcileStripeSession(reference: string) {
   const invoiceId = session.metadata?.invoiceId;
   if (!invoiceId) throw new Error("Stripe invoice association is missing");
   const invoice = await prisma.invoice.findUnique({ where: { id: invoiceId } });
+  if (invoice) assertPaymentMode(invoice.paymentMode, session.livemode ? "live" : "test");
   if (!invoice || invoice.paymentProvider !== "stripe"
     || (invoice.paymentRef ?? invoice.stripePaymentIntentId) !== reference
     || session.currency?.toUpperCase() !== invoice.currency.toUpperCase()

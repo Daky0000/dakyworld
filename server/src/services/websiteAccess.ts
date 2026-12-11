@@ -3,6 +3,7 @@ import type { NextFunction, Request, Response, Router } from "express";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
+import { productionPaymentFilter } from "../lib/paymentMode.js";
 import { registerEnforced } from "../middleware/permissionGate.js";
 import { WebsiteError } from "./website/site.js";
 import { sendSetPasswordLink, sendWebsiteAccessNotice } from "./accountAccess.js";
@@ -405,7 +406,7 @@ export function registerWebsiteMembership(router: Router) {
         const site = await tx.site.findUnique({ where: { id: req.params.siteId }, select: { clientId: true } });
         if (site?.clientId) {
           const purchase = await tx.websitePurchase.findFirst({
-            where: { clientId: site.clientId, status: { in: ["ACTIVE", "READY", "SETUP_PAID", "SETUP_IN_PROGRESS", "FAILED", "CANCELLED"] } },
+            where: { clientId: site.clientId, ...productionPaymentFilter(), status: { in: ["ACTIVE", "READY", "SETUP_PAID", "SETUP_IN_PROGRESS", "FAILED", "CANCELLED"] } },
             orderBy: [{ activatedAt: "desc" }, { createdAt: "desc" }], select: { tier: true },
           });
           if (purchase) {

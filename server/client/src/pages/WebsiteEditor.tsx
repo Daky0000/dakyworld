@@ -639,10 +639,14 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
     queryFn: ({ signal }) => api.get<{ request: OpenPublishRequest | null }>(`/website/pages/${pageId}/publish-request`, signal),
   });
   const askToPublish = useMutation({
-    mutationFn: () => api.post<{ request: OpenPublishRequest | null; notified: number; publishers: number; repeated?: boolean }>(`/website/pages/${pageId}/publish-request`, {}),
+    mutationFn: () => api.post<{ request: OpenPublishRequest | null; notified: number; queued?: number; publishers: number; repeated?: boolean }>(`/website/pages/${pageId}/publish-request`, {}),
     onSuccess: (result) => {
       void qc.invalidateQueries({ queryKey: ["website", "publish-request", pageId] });
-      setFailure(result.repeated ? "You already asked a few minutes ago. The people who can publish have been told." : result.publishers === 0 ? "Request recorded, but nobody else on this website can publish it. Ask the website's manager to give someone publishing access." : null);
+      setFailure(result.publishers === 0
+        ? "Request recorded, but nobody else on this website can publish it. Ask the website's manager to give someone publishing access."
+        : (result.queued ?? 0) > 0 ? null
+        : result.notified > 0 ? null : "Request recorded, but no notification email has been delivered yet.");
+      if ((result.queued ?? 0) > 0) showQuickToast("Request recorded. Notification emails are queued and will retry if delivery fails.");
     },
     onError: (err) => setFailure(err instanceof ApiError ? err.message : "The request could not be sent."),
   });
@@ -1737,6 +1741,35 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
   });
   const navigate = useNavigate();
   const [pageSearch, setPageSearch] = useState("");
+  const navigationPending = useRef(false);
+  const navigateSafely = useCallback(async (leave: () => void) => {
+    if (navigationPending.current) return;
+    navigationPending.current = true;
+    try {
+      while (saving.current) await saving.current;
+      if (dirty.current && !conflict) {
+        try { await save.mutateAsync(latestEdits.current); } catch { /* The decision below keeps the failed draft visible. */ }
+      }
+      if (dirty.current) {
+        const confirmed = await askConfirm({ title: "Leave with unsaved changes?", body: "Your latest changes could not be saved. Keep editing to retry. If you leave, recovery is available only in this browser tab.", confirmLabel: "Leave without saving", cancelLabel: "Keep editing", tone: "danger" });
+        if (!confirmed) return;
+      }
+      leave();
+    } finally { navigationPending.current = false; }
+  }, [askConfirm, conflict, save]);
+  useEffect(() => {
+    const guard = (event: MouseEvent) => {
+      if ((!dirty.current && !saving.current) || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const anchor = (event.target instanceof Element ? event.target.closest("a[href]") : null) as HTMLAnchorElement | null;
+      if (!anchor || anchor.target === "_blank" || anchor.hasAttribute("download")) return;
+      const url = new URL(anchor.href, location.href);
+      if (!["http:", "https:"].includes(url.protocol)) return;
+      event.preventDefault(); event.stopImmediatePropagation();
+      void navigateSafely(() => { if (url.origin === location.origin) navigate(url.pathname + url.search + url.hash); else location.assign(url.href); });
+    };
+    document.addEventListener("click", guard, true);
+    return () => document.removeEventListener("click", guard, true);
+  }, [navigateSafely, navigate]);
   const [switcherToggled, setSwitcherToggled] = useState<Set<string>>(() => new Set());
   const switcherTree = useMemo(() => buildPageTree(sitePages.data?.pages ?? []), [sitePages.data]);
   const switcherRows = useMemo(() => {
@@ -1757,10 +1790,8 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
   const parentPage = ancestors[ancestors.length - 1] ?? null;
   const goToPage = useCallback((id: string) => {
     if (id === pageId) return;
-    if (dirty.current) saveNow(latestEdits.current);
-    setMenu(null);
-    navigate(`/website/pages/${id}`);
-  }, [pageId, saveNow, navigate]);
+    void navigateSafely(() => { setMenu(null); navigate(`/website/pages/${id}`); });
+  }, [pageId, navigateSafely, navigate]);
   openLinkedPage.current = (href: string) => {
     const site = page.data?.site;
     if (!site) return;

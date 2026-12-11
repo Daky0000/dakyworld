@@ -147,7 +147,7 @@ try {
   // A Business customer paying in dollars, in their introductory months: the
   // Paystack plan charges $25 a month until the step-up to $45.
   const purchase = await prisma.websitePurchase.create({ data: {
-    clientId: client.id, productId: product.id, tier: "MANAGED", status: "ACTIVE", billingState: "ACTIVE",
+    clientId: client.id, productId: product.id, tier: "MANAGED", status: "ACTIVE", billingState: "ACTIVE", paymentMode: "test",
     businessName: "Dunning Shop", contactName: "Ama Dunning", email, billingEmail: email, websiteUrl: "https://dunning.example.test",
     compatibilityStatus: "COMPATIBLE", monthlyPrice: 25, standardRecurringPrice: 45, setupPrice: 0, currency: "USD",
     providerPlanCode: planCode, providerSubscriptionCode: code, setupPaidAt: daysAgo(40), activatedAt: daysAgo(40),

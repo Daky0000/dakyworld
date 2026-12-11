@@ -27,7 +27,7 @@ import { SETTING, getSetting } from "./settings.js";
 const BASE = "https://api.paystack.co";
 
 export class PaystackError extends Error {
-  constructor(message: string, readonly status = 502) {
+  constructor(message: string, readonly status = 502, readonly definitelyRejected = false) {
     super(message);
     this.name = "PaystackError";
   }
@@ -53,7 +53,7 @@ export async function paystackKeys(): Promise<Record<PaystackMode, string | null
 export async function paystackMode(): Promise<PaystackMode | null> {
   const keys = await paystackKeys();
   const chosen = (await getSetting(SETTING.PAYSTACK_MODE))?.trim().toLowerCase();
-  if ((chosen === "live" || chosen === "test") && keys[chosen]) return chosen;
+  if (chosen === "live" || chosen === "test") return keys[chosen] ? chosen : null;
   return keys.live ? "live" : keys.test ? "test" : null;
 }
 
@@ -130,9 +130,9 @@ async function call<T>(path: string, init: { method?: string; body?: unknown } =
   }
 
   if (!response.ok || !payload || payload.status !== true) {
-    if (response.status === 401 || response.status === 403) throw new PaystackError("Paystack credentials or payment permissions need attention. Contact support.", 503);
+    if (response.status === 401 || response.status === 403) throw new PaystackError("Paystack credentials or payment permissions need attention. Contact support.", 503, true);
     if (response.status === 429) throw new PaystackError("Paystack is busy. Wait before checking the payment again.", 503);
-    throw new PaystackError("Paystack could not complete this request. Check payment status before retrying; contact support if it persists.", 502);
+    throw new PaystackError("Paystack could not complete this request. Check payment status before retrying; contact support if it persists.", 502, response.status >= 400 && response.status < 500);
   }
   return payload.data;
 }

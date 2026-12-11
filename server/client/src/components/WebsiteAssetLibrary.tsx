@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { useConfirm } from "./ConfirmDialog";
+import { useEffect, useRef, useState } from "react";
+import { useConfirm, useDialogFocus } from "./ConfirmDialog";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import type { SiteSummary } from "../lib/types";
@@ -116,6 +116,8 @@ export function WebsiteMediaPreviewModal({
   onReplace?: () => void;
   onSelect?: (selection: WebsiteAssetSelection) => void;
 }) {
+  const dialogPanel = useRef<HTMLDivElement>(null);
+  useDialogFocus(dialogPanel, onClose);
   const [dimensions, setDimensions] = useState<{ width: number; height: number } | null>(null);
   const displayTitle = item.filename || item.alt || item.url.split("/").pop()?.split("?")[0] || "Image Preview";
   const rawFallback = getRawAssetFallbackUrl(siteId, item.url);
@@ -141,6 +143,8 @@ export function WebsiteMediaPreviewModal({
 
   return (
     <div
+      ref={dialogPanel}
+      tabIndex={-1}
       role="dialog"
       aria-modal="true"
       aria-label="Image Preview"
@@ -275,6 +279,8 @@ export function WebsiteMediaReplaceModal({
   const [alt, setAlt] = useState(target.alt || target.filename || "");
   const [selectedLibraryAsset, setSelectedLibraryAsset] = useState<Asset | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const dialogPanel = useRef<HTMLDivElement>(null);
+  useDialogFocus(dialogPanel, onClose, isSubmitting);
   const [error, setError] = useState<string | null>(null);
   const qc = useQueryClient();
 
@@ -390,6 +396,8 @@ export function WebsiteMediaReplaceModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="replace-modal-title"
+      ref={dialogPanel}
+      tabIndex={-1}
       className="fixed inset-0 z-50 flex items-center justify-center bg-ink/60 p-4 backdrop-blur-xs"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -1190,10 +1198,14 @@ export function WebsiteAssetPickerModal({
     replacement: WebsiteAssetSelection,
   ) => Promise<void> | void;
 }) {
+  const dialogPanel = useRef<HTMLDivElement>(null);
+  useDialogFocus(dialogPanel, onClose);
   return (
     <div
       role="dialog"
       aria-modal="true"
+      ref={dialogPanel}
+      tabIndex={-1}
       aria-labelledby="asset-modal-title"
       className="fixed inset-0 z-50 flex items-center justify-center bg-ink/60 p-4 backdrop-blur-xs"
       onClick={(e) => {

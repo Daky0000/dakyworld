@@ -18,6 +18,7 @@ import {
 
 export type OrderUser = { id: string; name: string; email: string; active: boolean; hasPassword: boolean };
 export type Order = {
+  paymentMode?: string;
   id: string;
   createdAt: string;
   status: string;
@@ -175,7 +176,7 @@ export function Orders() {
                   <span className="block">{order.product.name}</span>
                   <span className="text-xs text-muted">{amount(order.currency, order.monthlyPrice)}/{order.billingCycle === "annual" ? "mo, billed yearly" : "mo"}</span>
                 </Td>
-                <Td><Badge tone={statusTone(order.status)}>{statusLabel(order.status)}</Badge></Td>
+                <Td><Badge tone={statusTone(order.status)}>{statusLabel(order.status)}</Badge>{order.paymentMode === "test" && <Badge tone="warn">Test payment</Badge>}</Td>
                 <Td align="right">{order.setupPaidAt ? date(order.setupPaidAt) : <span className="text-faint">Not yet</span>}</Td>
                 <Td align="right">{date(order.nextBillingAt)}</Td>
               </Tr>

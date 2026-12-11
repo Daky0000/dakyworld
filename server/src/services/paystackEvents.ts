@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { prisma } from "../lib/prisma.js";
-import { fetchSubscription, toMinor, verifyTransaction, updatePlanAmount, PaystackError } from "../lib/paystack.js";
+import { fetchSubscription, toMinor, verifyTransaction, updatePlanAmount, PaystackError, paystackMode } from "../lib/paystack.js";
+import { assertPaymentMode, countsAsRevenue, productionPaymentFilter } from "../lib/paymentMode.js";
 import { settleFromProvider } from "./payments.js";
 import { sendDunningNotice } from "./websiteDunning.js";
 
@@ -23,7 +24,7 @@ export function redactPaystackData(data: Data): Data {
 export async function enqueuePaystackEvent(raw: Buffer, event: string, data: Data) {
   const id = crypto.createHash("sha256").update(raw).digest("hex");
   const reviewRequired = /^(refund\.|charge\.dispute\.|subscription\.expiring_cards$)/.test(event);
-  await prisma.paystackEvent.upsert({ where: { id }, update: {}, create: { id, event, payload: redactPaystackData(data), reviewRequired } });
+  await prisma.paystackEvent.upsert({ where: { id }, update: {}, create: { id, event, paymentMode: (await paystackMode())!, payload: redactPaystackData(data), reviewRequired } });
 }
 
 async function handle(event: string, data: Data) {
@@ -40,6 +41,7 @@ async function handle(event: string, data: Data) {
     { providerPlanCode: subscription.plan.plan_code, providerSubscriptionCode: null, billingState: { in: ["CREATING", "UNCERTAIN"] } },
   ] } });
   if (!purchase) return;
+  assertPaymentMode(purchase.paymentMode, subscription.domain);
   if (purchase.providerPlanCode !== subscription.plan.plan_code || purchase.billingEmail?.toLowerCase() !== subscription.customer.email.toLowerCase() || subscription.plan.currency !== purchase.currency) throw new Error("Subscription identity mismatch");
   const initial = Number(purchase.monthlyPrice) * (purchase.billingCycle === "annual" ? 10 : 1);
   const standard = Number(purchase.standardRecurringPrice ?? initial);
@@ -53,8 +55,8 @@ async function handle(event: string, data: Data) {
       if (payment.currency !== purchase.currency || payment.customerEmail?.toLowerCase() !== purchase.billingEmail?.toLowerCase() || ![toMinor(initial), toMinor(standard)].includes(toMinor(payment.amount))) throw new Error("Recurring payment mismatch");
       // Unique receipt and financial side effect commit together.
       await prisma.$transaction(async tx => {
-        const receipt = await tx.paymentReceipt.createMany({ data: [{ reference, purchaseId: purchase.id, amount: payment.amount, currency: payment.currency, paidAt: payment.paidAt ?? new Date() }], skipDuplicates: true });
-        if (receipt.count) await tx.client.update({ where: { id: purchase.clientId }, data: { lifetimeValue: { increment: payment.amount } } });
+        const receipt = await tx.paymentReceipt.createMany({ data: [{ reference, purchaseId: purchase.id, paymentMode: subscription.domain, amount: payment.amount, currency: payment.currency, paidAt: payment.paidAt ?? new Date() }], skipDuplicates: true });
+        if (receipt.count && countsAsRevenue(purchase.paymentMode)) await tx.client.update({ where: { id: purchase.clientId }, data: { lifetimeValue: { increment: payment.amount } } });
       });
     }
   }
@@ -94,16 +96,17 @@ async function handle(event: string, data: Data) {
 }
 
 export async function processPaystackEvents(now = new Date()) {
-  const events = await prisma.paystackEvent.findMany({ where: { handledAt: null, nextTryAt: { lte: now } }, take: 25, orderBy: { createdAt: "asc" } });
+  const events = await prisma.paystackEvent.findMany({ where: { handledAt: null, paymentMode: (await paystackMode()) ?? "unconfigured", nextTryAt: { lte: now } }, take: 25, orderBy: { createdAt: "asc" } });
   for (const event of events) {
     // Database lease coordinates workers and recovers after process termination.
-    const lease = await prisma.paystackEvent.updateMany({ where: { id: event.id, handledAt: null, nextTryAt: { lte: now } }, data: { nextTryAt: new Date(now.getTime() + 120_000), attempts: { increment: 1 } } });
+    const leaseOwner = crypto.randomUUID();
+    const lease = await prisma.paystackEvent.updateMany({ where: { id: event.id, handledAt: null, nextTryAt: { lte: now } }, data: { leaseOwner, nextTryAt: new Date(Date.now() + 120_000), attempts: { increment: 1 } } });
     if (!lease.count) continue;
     try {
       await handle(event.event, event.payload as Data);
-      await prisma.paystackEvent.update({ where: { id: event.id }, data: { handledAt: new Date(), error: null } });
+      await prisma.paystackEvent.updateMany({ where: { id: event.id, leaseOwner, handledAt: null }, data: { handledAt: new Date(), leaseOwner: null, error: null } });
     } catch {
-      await prisma.paystackEvent.update({ where: { id: event.id }, data: { error: "Payment reconciliation failed; investigate this event.", nextTryAt: new Date(Date.now() + Math.min(3600_000, 30_000 * 2 ** Math.min(event.attempts, 7))) } });
+      await prisma.paystackEvent.updateMany({ where: { id: event.id, leaseOwner, handledAt: null }, data: { leaseOwner: null, error: "Payment reconciliation failed; investigate this event.", nextTryAt: new Date(Date.now() + Math.min(3600_000, 30_000 * 2 ** Math.min(event.attempts, 7))) } });
       console.error("[paystack] Event requires reconciliation", event.id);
     }
   }
@@ -131,6 +134,7 @@ export async function reconcilePaystackPayments(now = Date.now()) {
   const attempts = await prisma.paymentAttempt.findMany({
     where: {
       provider: "paystack",
+      paymentMode: (await paystackMode()) ?? "unconfigured",
       state: { in: ["INITIALIZING", "PENDING"] },
       updatedAt: { lt: new Date(now - 5 * 60_000) },
       createdAt: { gte: new Date(now - RECONCILE_CHECKOUTS_FOR_MS) },
@@ -154,7 +158,7 @@ export async function reconcilePaystackPayments(now = Date.now()) {
 export async function updateDuePaystackPrices(now = new Date()): Promise<number> {
   // Paystack prepares invoices three days before charging. Update after the
   // second promo renewal but five days before the first standard renewal.
-  const purchases = await prisma.websitePurchase.findMany({ where: { billingState: "ACTIVE", billingCycle: "monthly", providerPlanCode: { not: null }, standardRecurringPrice: { not: null }, billingPriceUpdatedAt: null, promoEndsAt: { lte: new Date(now.getTime() + 5 * 86400_000) } } });
+  const purchases = await prisma.websitePurchase.findMany({ where: { ...productionPaymentFilter(), billingState: "ACTIVE", billingCycle: "monthly", providerPlanCode: { not: null }, standardRecurringPrice: { not: null }, billingPriceUpdatedAt: null, promoEndsAt: { lte: new Date(now.getTime() + 5 * 86400_000) } } });
   let count = 0;
   for (const purchase of purchases) {
     try {

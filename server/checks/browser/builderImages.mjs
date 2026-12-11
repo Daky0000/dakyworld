@@ -161,7 +161,8 @@ try {
   await backgroundSection.getByRole("button", { name: /^Image: original\.svg/ }).click();
   await backgroundSection.getByRole("button", { name: "Replace image", exact: true }).click();
   await library.getByRole("button", { name: /^Site Library & Upload/ }).click();
-  await library.getByTitle("Use replacement.png", { exact: true }).click();
+  await library.getByTitle("Preview replacement.png", { exact: true }).click();
+  await page.getByRole("dialog", { name: "Image Preview", exact: true }).getByRole("button", { name: "Use Image", exact: true }).click();
   await assertBackgroundLoaded();
   await page.getByText(/Draft saved.*2 unpublished changes/, { exact: false }).waitFor();
   assert.match(document.draft.values["hero.background"].style, /url\('\/assets\/dw\/uploaded-image\.png'\)/);
@@ -174,7 +175,8 @@ try {
   await selectLayer("Hero image");
   await page.getByRole("button", { name: /^Media library \(/i }).click();
   await library.getByRole("button", { name: /^Site Library & Upload/ }).click();
-  await library.getByTitle("Use replacement.png", { exact: true }).click();
+  await library.getByTitle("Preview replacement.png", { exact: true }).click();
+  await page.getByRole("dialog", { name: "Image Preview", exact: true }).getByRole("button", { name: "Use Image", exact: true }).click();
   await assertImageLoaded("Selecting an existing uploaded asset must display immediately");
   // Fit and crop are style: Style → Size, opened with "Show more" for a picture.
   // The focal point is a preset list with a Custom choice whose two axes take

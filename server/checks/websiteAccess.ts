@@ -164,7 +164,7 @@ async function databaseChecks() {
     app.use("/api/website", websiteRouter); app.use("/api/auth", authRouter); app.get("/api/leads", (_req, res) => { res.json([]); });
     // Mounted exactly as index.ts mounts it: once, at /api, beside the OS routers.
     const cockpit = express.Router(); registerWebsiteFreelancerWorkspaceRoutes(cockpit); app.use("/api", cockpit);
-    app.use((error: unknown, _req: Request, res: express.Response, _next: express.NextFunction) => { res.status(error instanceof WebsiteError ? error.status : 500).json({ error: (error as Error).message }); });
+    app.use((await import("../src/middleware/errorHandler.js")).errorHandler);
     server = app.listen(0, "127.0.0.1"); await new Promise<void>(resolve => server!.once("listening", resolve));
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     const request = (person: typeof manager, path: string, method = "GET", body?: unknown) => fetch(`${base}/api${path}`, { method, headers: { Cookie: `dw_session=${person.token}`, "Content-Type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });

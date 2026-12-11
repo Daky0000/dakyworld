@@ -122,6 +122,10 @@ export function extractPrebuiltEntries(
  * Checks whether automated local building is viable in this environment.
  */
 export function canRunLocalBuild(): boolean {
+  // Customer code must never execute in a deployed application process.
+  if (process.env.NODE_ENV === "production" || process.env.RAILWAY_PROJECT_ID || process.env.RAILWAY_SERVICE_ID
+    || process.env.RENDER || process.env.FLY_APP_NAME || process.env.VERCEL || process.env.DYNO
+    || process.env.KUBERNETES_SERVICE_HOST) return false;
   if (process.env.DISABLE_SOURCE_BUILD === "1") return false;
   try {
     const res = spawnSync("node", ["-v"], { timeout: 3000 });

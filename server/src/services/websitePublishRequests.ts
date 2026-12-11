@@ -1,9 +1,7 @@
 import type { NextFunction, Request, Response, Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
-import { mailerConfigured, sendMail } from "../lib/mailer.js";
-import { brandedNotice } from "./transactionalEmail.js";
-import { signInBaseFor } from "./accountAccess.js";
+import { queuePublishNotifications } from "./publishNotifications.js";
 import { assertWebsiteSiteAccess, type WebsiteAction } from "./websiteAccess.js";
 import { WebsiteError } from "./website/site.js";
 
@@ -77,19 +75,6 @@ export async function openPublishRequest(page: { id: string; siteId: string; las
   };
 }
 
-/** Best effort: an email that cannot be sent never fails the request itself. */
-async function tell(people: Array<{ id: string; email: string; name: string }>, subject: string, paragraph: string, pageId: string) {
-  if (!people.length || !(await mailerConfigured())) return 0;
-  let sent = 0;
-  for (const person of people) {
-    const link = `${await signInBaseFor(person.id)}/website/pages/${pageId}`;
-    const { html, text } = await brandedNotice({ greeting: person.name.split(" ")[0] || "there", paragraphs: [paragraph], action: { label: "Open the page", url: link } });
-    await sendMail({ to: person.email, toName: person.name, subject, html, text, category: "website:publish-request" })
-      .then(() => { sent++; })
-      .catch((error) => console.warn(`[publish-request] could not email ${person.email}: ${(error as Error).message}`));
-  }
-  return sent;
-}
 
 /**
  * The one question asked after somebody's first publish that went live:
@@ -137,11 +122,7 @@ export function registerWebsitePublishRequestRoutes(router: Router) {
       where: { siteId: page.siteId, kind: PUBLISH_REQUESTED, actorId: actor.id, detail: { path: ["pageId"], equals: page.id }, createdAt: { gt: new Date(Date.now() - REPEAT_WINDOW_MS) } },
       select: { id: true },
     });
-    if (recent) {
-      res.json({ request: await openPublishRequest(page), notified: 0, repeated: true });
-      return;
-    }
-    await prisma.siteAuditEvent.create({
+    const requestEvent = recent ?? await prisma.siteAuditEvent.create({
       data: {
         siteId: page.siteId, kind: PUBLISH_REQUESTED, actorId: actor.id, actorName: actor.name ?? actor.email ?? "A team member",
         summary: `Asked for ${page.title} to be published`,
@@ -154,13 +135,15 @@ export function registerWebsitePublishRequestRoutes(router: Router) {
       select: { user: { select: { id: true, email: true, name: true } } },
     });
     const who = actor.name ?? "A colleague";
-    const notified = await tell(
+    await queuePublishNotifications(
       publishers.map((member) => member.user),
       `${who} asked you to publish ${page.title}`,
       `${who} has finished changes to ${page.title} on ${page.site.name} and asked for them to be published.${input.note ? ` They wrote: “${input.note}”` : ""} Open the page to check the changes and publish them.`,
-      page.id,
+      page.id, requestEvent.id,
     );
-    res.status(201).json({ request: await openPublishRequest(page), notified, publishers: publishers.length });
+    const notified = await prisma.publishNotification.count({ where: { eventId: requestEvent.id, deliveredAt: { not: null } } });
+    const queued = await prisma.publishNotification.count({ where: { eventId: requestEvent.id, deliveredAt: null, cancelledAt: null } });
+    res.status(recent ? 200 : 201).json({ request: await openPublishRequest(page), notified, queued, publishers: publishers.length, repeated: Boolean(recent) });
   }));
 
   router.post("/pages/:pageId/publish-request/answer", handle(async (req, res) => {
@@ -169,7 +152,7 @@ export function registerWebsitePublishRequestRoutes(router: Router) {
     const open = await openPublishRequest(page);
     if (!open) throw new WebsiteError(409, "There is no open request to publish this page.");
     const actor = req.dbUser!;
-    await prisma.siteAuditEvent.create({
+    const answerEvent = await prisma.siteAuditEvent.create({
       data: {
         siteId: page.siteId, kind: PUBLISH_REQUEST_ANSWERED, actorId: actor.id, actorName: actor.name ?? actor.email ?? "A team member",
         summary: input.decision === "approved" ? `Approved publishing ${page.title}` : `Asked for changes to ${page.title} before publishing`,
@@ -179,11 +162,11 @@ export function registerWebsitePublishRequestRoutes(router: Router) {
     const asker = open.byId ? await prisma.user.findUnique({ where: { id: open.byId }, select: { id: true, email: true, name: true, active: true } }) : null;
     const who = actor.name ?? "Your reviewer";
     if (asker?.active && asker.id !== actor.id) {
-      await tell(
+      await queuePublishNotifications(
         [asker],
         input.decision === "approved" ? `${who} approved ${page.title}` : `${who} asked for changes to ${page.title}`,
         `${input.decision === "approved" ? `${who} approved your changes to ${page.title}. Somebody who can publish will put them live.` : `${who} asked for changes to ${page.title} before it is published.`}${input.note ? ` They wrote: “${input.note}”` : ""}`,
-        page.id,
+        page.id, answerEvent.id,
       );
     }
     res.json({ request: await openPublishRequest(page) });

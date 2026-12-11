@@ -404,8 +404,8 @@ export function ConnectWebsite({ label = "Import Website" }: { label?: string } 
                         const file = items[0].getAsFile();
                         if (!file) return;
                         const isZip = file.name.toLowerCase().endsWith(".zip") || file.type === "application/zip";
-                        if (isZip && file.size > 2 * 1024 * 1024 * 1024) {
-                          setFileError("Choose a ZIP package smaller than 2 GB.");
+                        if (isZip && file.size > 32 * 1024 * 1024) {
+                          setFileError("Choose a ZIP package smaller than 32 MB.");
                           return;
                         }
                         if (isZip) {
@@ -478,12 +478,12 @@ export function ConnectWebsite({ label = "Import Website" }: { label?: string } 
                             setFilename("");
                             if (!file) return;
                             const isZip = file.name.toLowerCase().endsWith(".zip") || file.type === "application/zip";
-                            if (isZip && file.size > 2 * 1024 * 1024 * 1024) {
-                              setFileError("Choose a ZIP package smaller than 2 GB.");
+                            if (isZip && file.size > 32 * 1024 * 1024) {
+                              setFileError("Choose a ZIP package smaller than 32 MB.");
                               return;
                             }
-                            if (!isZip && file.size > 2 * 1024 * 1024 * 1024) {
-                              setFileError("Choose an HTML file smaller than 2 GB.");
+                            if (!isZip && file.size > 32 * 1024 * 1024) {
+                              setFileError("Choose an HTML file smaller than 32 MB.");
                               return;
                             }
                             try {

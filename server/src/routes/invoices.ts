@@ -3,12 +3,11 @@ import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
 import { renderInvoicePdfFor } from "../services/invoicePdf.js";
 import { cloudinaryConfigured, uploadBuffer } from "../lib/cloudinary.js";
-import { stripeMinorAmount } from "../lib/stripeMoney.js";
-import { getStripe } from "../lib/stripe.js";
 import { createNumberedInvoice } from "../services/invoiceNumber.js";
 import { gateBy } from "../middleware/permissionGate.js";
 import { settleManually, raisePayment, settleFromProvider } from "../services/payments.js";
-import { appUrl } from "../services/emailSender.js";
+import { raiseStripePayment } from "../services/stripeCheckout.js";
+import { reconcileStripeSession } from "../services/paymentWebhookEvents.js";
 
 export const invoicesRouter = Router();
 
@@ -148,46 +147,7 @@ invoicesRouter.post("/:id/create-payment-link", async (req, res, next) => {
   try {
     const { provider } = z.object({ provider: z.enum(["paystack", "hubtel", "stripe"]).default("paystack") }).parse(req.body ?? {});
     if (provider !== "stripe") return res.json(await raisePayment(req.params.id, provider));
-    const stripe = await getStripe();
-    if (!stripe) {
-      return res.status(503).json({
-        error: "Stripe is not configured — add the secret key under Settings → Payments to enable payment links.",
-      });
-    }
-    const invoice = await prisma.invoice.findUnique({ where: { id: req.params.id }, include: { client: true } });
-    if (!invoice) return res.status(404).json({ error: "Invoice not found" });
-    if (invoice.status === "PAID") return res.status(409).json({ error: `${invoice.invoiceNumber} has already been paid.` });
-
-    if (invoice.paymentRef || await prisma.paymentAttempt.findUnique({ where: { invoiceId: invoice.id } })) return res.status(409).json({ error: "Reconcile the existing checkout before creating a Stripe payment." });
-    const base = await appUrl();
-    const session = await stripe.checkout.sessions.create({
-      mode: "payment",
-      line_items: [
-        {
-          price_data: {
-            currency: invoice.currency.toLowerCase(),
-            product_data: { name: `Invoice ${invoice.invoiceNumber}` },
-            unit_amount: stripeMinorAmount(Number(invoice.amountTotal), invoice.currency),
-          },
-          quantity: 1,
-        },
-      ],
-      customer_email: invoice.client.email ?? undefined,
-      success_url: `${base}/invoices/${invoice.id}?paid=1`,
-      cancel_url: `${base}/invoices/${invoice.id}`,
-      metadata: { invoiceId: invoice.id },
-    });
-
-    await prisma.invoice.update({
-      where: { id: invoice.id },
-      data: {
-        stripePaymentIntentId: session.id,
-        paymentProvider: "stripe",
-        paymentRef: session.id,
-        paymentUrl: session.url,
-      },
-    });
-    res.json({ url: session.url });
+    res.json(await raiseStripePayment(req.params.id));
   } catch (err) {
     next(err);
   }
@@ -200,6 +160,11 @@ invoicesRouter.post("/:id/check-payment", async (req, res, next) => {
     if (!invoice) return res.status(404).json({ error: "Invoice not found." });
     const reference = attempt?.reference ?? invoice.paymentRef;
     if (!reference) return res.status(409).json({ error: "No payment attempt exists." });
+    if (invoice.paymentProvider === "stripe") {
+      await reconcileStripeSession(reference);
+      const current = await prisma.invoice.findUniqueOrThrow({ where: { id: invoice.id } });
+      return res.json({ paid: current.status === "PAID", changed: invoice.status !== "PAID" && current.status === "PAID" });
+    }
     const result = await settleFromProvider(reference);
     res.json({ paid: result?.invoice.status === "PAID", changed: result?.changed ?? false });
   } catch (error) { next(error); }

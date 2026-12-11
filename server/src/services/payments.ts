@@ -3,7 +3,9 @@ import { encryptSecret } from "../lib/secrets.js";
 import { SETTING, getSetting } from "../lib/settings.js";
 import type { Invoice } from "@prisma/client";
 import { prisma } from "../lib/prisma.js";
-import { createPaymentLink, paystackConfigured, verifyTransaction, toMinor } from "../lib/paystack.js";
+import { createPaymentLink, paystackConfigured, paystackMode, PaystackError, verifyTransaction, toMinor } from "../lib/paystack.js";
+import { assertPaymentMode, countsAsRevenue } from "../lib/paymentMode.js";
+import { enabledPlanCurrencies } from "./websitePricing.js";
 import { checkStatus, createCheckout, hubtelConfigured } from "../lib/hubtel.js";
 import { appUrl } from "./emailSender.js";
 import { appendNote } from "./context/dossier.js";
@@ -83,25 +85,37 @@ export async function raisePayment(invoiceId: string, rail: Rail, options: { cal
   if (rail === "paystack" && !await paystackConfigured()) throw new PaymentRefused("Paystack is not connected. Configure it under Settings > Payments.", 503);
   if (invoice.paymentProvider && invoice.paymentProvider !== rail) throw new PaymentRefused("Reconcile the existing payment provider before switching payment methods.", 409);
   toMinor(amount);
-  if (rail === "paystack" && invoice.currency !== "GHS") throw new PaymentRefused("This Ghana Paystack account requires an invoice in GHS.");
+  if (rail === "paystack" && !enabledPlanCurrencies().includes(invoice.currency as "GHS" | "USD")) throw new PaymentRefused("This payment currency is not enabled.");
+  if (rail === "hubtel" && (invoice.currency !== "GHS" || !await hubtelConfigured())) throw new PaymentRefused("Hubtel requires a connected GHS merchant account.", 503);
+  if (rail === "hubtel" && !invoice.client.phone && !invoice.client.email) throw new PaymentRefused("Add a billing phone number or email before creating checkout.");
+  const paymentMode = rail === "paystack" ? (await paystackMode())! : "live";
+  const base = await appUrl();
+  const callbackUrl = options.callbackUrl ?? (await getSetting(SETTING.PAYSTACK_CALLBACK_URL)) ?? `${base}/invoices`;
+  if (rail === "paystack") {
+    const callback = new URL(callbackUrl);
+    if (process.env.NODE_ENV === "production" && callback.protocol !== "https:") throw new PaymentRefused("Payment return URLs must use HTTPS.");
+  }
   const existing = await prisma.paymentAttempt.findUnique({ where: { invoiceId } });
   if (existing) {
     if (existing.provider !== rail || Number(existing.amount) !== amount || existing.currency !== invoice.currency) throw new PaymentRefused("The invoice has an existing payment attempt. Reconcile it before changing billing details.", 409);
+    assertPaymentMode(existing.paymentMode, paymentMode);
     if (existing.url) return { rail, reference: existing.reference, url: existing.url, amount, currency: existing.currency };
-    throw new PaymentRefused("Checkout is pending confirmation. Check this invoice before creating another payment.", 409);
+    if (existing.state !== "FAILED") throw new PaymentRefused("Checkout is pending confirmation. Check this invoice before creating another payment.", 409);
+    const claimed = await prisma.paymentAttempt.updateMany({ where: { id: existing.id, state: "FAILED" }, data: { state: "INITIALIZING" } });
+    if (!claimed.count) throw new PaymentRefused("Checkout is already being retried. Refresh this invoice.", 409);
   }
-  const reference = invoice.paymentRef || referenceFor(invoice);
+  const reference = existing?.reference ?? invoice.paymentRef ?? referenceFor(invoice);
   // The unique invoice constraint serializes concurrent checkout requests.
   try {
-    await prisma.paymentAttempt.create({ data: { invoiceId, reference, provider: rail, amount, currency: invoice.currency, email: invoice.client.email, url: invoice.paymentUrl } });
+    if (!existing) await prisma.paymentAttempt.create({ data: { invoiceId, reference, provider: rail, amount, currency: invoice.currency, paymentMode, email: invoice.client.email, url: invoice.paymentUrl } });
   } catch (error) {
     if ((error as { code?: string }).code === "P2002") throw new PaymentRefused("A checkout already exists or is being created. Refresh this invoice.", 409);
     throw error;
   }
-  if (invoice.paymentRef) throw new PaymentRefused("An earlier payment reference exists. Reconcile it before creating another payment.", 409);
-  const base = await appUrl();
+  if (!existing && invoice.paymentRef) throw new PaymentRefused("An earlier payment reference exists. Reconcile it before creating another payment.", 409);
   let url: string | null = null;
 
+  try {
   if (rail === "paystack") {
     if (!invoice.client.email) {
       throw new PaymentRefused(`${invoice.client.name} has no email address on file, and Paystack needs one to open a payment page.`, 400);
@@ -112,7 +126,7 @@ export async function raisePayment(invoiceId: string, rail: Rail, options: { cal
       amount,
       currency: invoice.currency,
       reference,
-      callbackUrl: options.callbackUrl ?? (await getSetting(SETTING.PAYSTACK_CALLBACK_URL)) ?? `${base}/invoices`,
+      callbackUrl,
       metadata: { invoiceId: invoice.id, invoiceNumber: invoice.invoiceNumber },
     });
     url = link.url;
@@ -132,10 +146,16 @@ export async function raisePayment(invoiceId: string, rail: Rail, options: { cal
     });
     url = checkout.url;
   }
+  } catch (error) {
+    if (error instanceof PaystackError && error.definitelyRejected) {
+      await prisma.paymentAttempt.updateMany({ where: { invoiceId, reference, state: "INITIALIZING" }, data: { state: "FAILED" } });
+    }
+    throw error;
+  }
 
   await prisma.$transaction([
     prisma.paymentAttempt.updateMany({ where: { invoiceId, state: "INITIALIZING" }, data: { url, state: "PENDING" } }),
-    prisma.invoice.update({ where: { id: invoice.id }, data: { paymentProvider: rail, paymentRef: reference, paymentUrl: url } }),
+    prisma.invoice.update({ where: { id: invoice.id }, data: { paymentProvider: rail, paymentMode, paymentRef: reference, paymentUrl: url } }),
   ]);
 
   return { rail, reference, url, amount, currency: invoice.currency };
@@ -159,6 +179,7 @@ export async function settleFromProvider(reference: string, expectedProvider?: R
   if (!invoice) return null;
   const provider = attempt?.provider ?? invoice.paymentProvider;
   if ((provider !== "paystack" && provider !== "hubtel") || (expectedProvider && provider !== expectedProvider)) throw new PaymentRefused("Payment provider mismatch.", 409);
+  if (provider === "paystack") assertPaymentMode(attempt?.paymentMode ?? invoice.paymentMode, await paystackMode());
   if (invoice.status === "PAID") return { invoice, changed: false };
   const status = provider === "hubtel" ? await checkStatus(reference) : await verifyTransaction(reference);
   if (!status.paid) return { invoice, changed: false };
@@ -175,19 +196,20 @@ export async function settleFromProvider(reference: string, expectedProvider?: R
 
 async function settleInvoice(invoice: Invoice, paidAt: Date, paidVia: string | null, authorization: string | null = null, billingEmail: string | null = null, reference?: string, stripeReference?: string) {
   const result = await prisma.$transaction(async tx => {
-    const claimed = await tx.invoice.updateMany({ where: { id: invoice.id, status: { not: "PAID" }, amountTotal: invoice.amountTotal, currency: invoice.currency,
+    const claimed = await tx.invoice.updateMany({ where: { id: invoice.id, status: { not: "PAID" }, amountTotal: invoice.amountTotal, currency: invoice.currency, paymentMode: invoice.paymentMode,
       ...(stripeReference ? { paymentProvider: "stripe", paymentRef: invoice.paymentRef, stripePaymentIntentId: invoice.stripePaymentIntentId } : {}) }, data: { status: "PAID", paidAt, paidVia } });
     const current = await tx.invoice.findUniqueOrThrow({ where: { id: invoice.id } });
     if (!claimed.count) return { invoice: current, changed: false };
     await tx.websitePurchase.updateMany({ where: { invoiceId: invoice.id, status: "PAYMENT_PENDING" }, data: { status: "SETUP_PAID", setupPaidAt: paidAt, paymentAuthorization: authorization, billingEmail } });
-    await tx.client.update({ where: { id: invoice.clientId }, data: { lifetimeValue: { increment: invoice.amountTotal } } });
+    if (countsAsRevenue(invoice.paymentMode)) await tx.client.update({ where: { id: invoice.clientId }, data: { lifetimeValue: { increment: invoice.amountTotal } } });
     // An AI credit pack's credits arrive with the payment, in the same
     // transaction, so a paid invoice and its credits cannot come apart.
-    await grantCreditsForInvoice(tx, invoice.id);
-    if (reference) await tx.paymentAttempt.updateMany({ where: { reference }, data: { state: "PAID" } });
+    if (countsAsRevenue(invoice.paymentMode)) await grantCreditsForInvoice(tx, invoice.id);
+    if (reference || stripeReference) await tx.paymentAttempt.updateMany({ where: { reference: reference ?? stripeReference }, data: { state: "PAID" } });
+    await tx.paymentActivation.upsert({ where: { invoiceId: invoice.id }, update: {}, create: { invoiceId: invoice.id } });
     return { invoice: current, changed: true };
   });
-  if (result.changed) {
+  if (result.changed && countsAsRevenue(invoice.paymentMode)) {
     try {
       await appendNote({ subject: `client:${invoice.clientId}`, kind: "OUTCOME", summary: `${invoice.invoiceNumber} paid: ${invoice.currency} ${invoice.amountTotal}${paidVia ? ` by ${paidVia}` : ""}`, authorKey: "system" });
     } catch { console.error("[payments] Could not append payment note", invoice.id); }

@@ -1,6 +1,7 @@
 import { getOrLoad } from "../lib/cache.js";
 import { Router } from "express";
 import { prisma } from "../lib/prisma.js";
+import { productionPaymentFilter } from "../lib/paymentMode.js";
 import { gapsReadyToDecide } from "../services/agents/hiring.js";
 import { gateBy } from "../middleware/permissionGate.js";
 
@@ -22,7 +23,7 @@ dashboardRouter.get("/", async (req, res, next) => {
 
     const [invoicesThisMonth, activeCarePlans, outstandingInvoices, openProposals, leadsByStatus] = await Promise.all([
       prisma.invoice.aggregate({
-        where: { status: "PAID", paidAt: { gte: monthStart } },
+        where: { status: "PAID", paidAt: { gte: monthStart }, ...productionPaymentFilter() },
         _sum: { amountTotal: true },
       }),
       prisma.carePlan.aggregate({
@@ -31,7 +32,7 @@ dashboardRouter.get("/", async (req, res, next) => {
         _count: true,
       }),
       prisma.invoice.aggregate({
-        where: { status: { in: ["SENT", "VIEWED", "OVERDUE"] } },
+        where: { status: { in: ["SENT", "VIEWED", "OVERDUE"] }, ...productionPaymentFilter() },
         _sum: { amountTotal: true },
         _count: true,
       }),

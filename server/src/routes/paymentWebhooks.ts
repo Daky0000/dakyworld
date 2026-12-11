@@ -64,7 +64,7 @@ export async function stripeWebhook(req: Request, res: Response) {
     try { event = stripe.webhooks.constructEvent(req.body, signature, secret); }
     catch { return res.status(400).send("Webhook signature verification failed"); }
     if (event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded") {
-      await enqueuePaymentEvent("stripe", event.id, event.data.object.id);
+      await enqueuePaymentEvent("stripe", event.id, event.data.object.id, event.livemode ? "live" : "test");
     }
     return res.json({ received: true });
   } catch { return res.status(503).json({ error: "Please retry delivery" }); }

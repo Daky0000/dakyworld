@@ -1,6 +1,7 @@
 import type { NextFunction, Request, Response, Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
+import { productionPaymentFilter } from "../lib/paymentMode.js";
 import { WebsiteError } from "./website/site.js";
 import { resolveEntitlement, resolveSiteEntitlement, readUsage, bumpUsage, usagePeriod } from "./websiteEntitlement.js";
 import { CREDIT_PACKS, creditBalance } from "./aiCredits.js";
@@ -151,7 +152,7 @@ export function registerWebsiteClientPortal(router: Router) {
       // Fetch all invoices for these clientIds
       const invoices = clientIds.length > 0
         ? await prisma.invoice.findMany({
-            where: { clientId: { in: clientIds } },
+              where: { clientId: { in: clientIds }, ...productionPaymentFilter() },
             include: {
               lineItems: {
                 select: {

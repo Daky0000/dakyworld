@@ -175,7 +175,7 @@ model User {
   clientMemberships   ClientMember[]
   productGrants       ProductGrant[]
   oauthCodes          OAuthCode[]
-  agentRequests     AgentRequestLog[]
+  agentRequests       AgentRequestLog[]
 }
 
 /// A logged-in browser session. Only the SHA-256 of the session token is
@@ -1734,6 +1734,7 @@ enum ManagedBookingStatus {
 }
 
 model WebsitePurchase {
+  paymentMode              String                @default("live")
   id                       String                @id @default(cuid())
   client                   Client                @relation(fields: [clientId], references: [id])
   clientId                 String
@@ -1802,17 +1803,49 @@ model WebsitePurchase {
 
 // One checkout reference per invoice. Persisted before contacting the provider.
 model PaymentAttempt {
-  id        String   @id @default(cuid())
-  invoiceId String   @unique
-  reference String   @unique
-  provider  String
-  amount    Decimal  @db.Decimal(12, 2)
-  currency  String
-  email     String?
-  url       String?
-  state     String   @default("INITIALIZING")
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  paymentMode String   @default("live")
+  id          String   @id @default(cuid())
+  invoiceId   String   @unique
+  reference   String   @unique
+  provider    String
+  amount      Decimal  @db.Decimal(12, 2)
+  currency    String
+  email       String?
+  url         String?
+  state       String   @default("INITIALIZING")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model PaymentActivation {
+  invoiceId   String    @id
+  attempts    Int       @default(0)
+  nextTryAt   DateTime  @default(now())
+  completedAt DateTime?
+  leaseOwner  String?
+  error       String?
+  createdAt   DateTime  @default(now())
+
+  @@index([completedAt, nextTryAt])
+}
+
+model PublishNotification {
+  id          String    @id
+  eventId     String
+  userId      String
+  pageId      String
+  subject     String
+  paragraph   String
+  attempts    Int       @default(0)
+  nextTryAt   DateTime  @default(now())
+  deliveredAt DateTime?
+  cancelledAt DateTime?
+  leaseOwner  String?
+  error       String?
+  createdAt   DateTime  @default(now())
+
+  @@index([deliveredAt, nextTryAt])
+  @@index([eventId])
 }
 
 // Shared fixed-window counters; keys are hashed before storage.
@@ -1826,20 +1859,23 @@ model RateLimitBucket {
 
 // Provider identifiers only. Callbacks are acknowledged after durable insertion.
 model PaymentWebhookEvent {
-  id         String    @id
-  provider   String
-  reference  String
-  attempts   Int       @default(0)
-  handledAt  DateTime?
-  nextTryAt  DateTime  @default(now())
-  leaseOwner String?
-  error      String?
-  createdAt  DateTime  @default(now())
+  paymentMode String    @default("live")
+  id          String    @id
+  provider    String
+  reference   String
+  attempts    Int       @default(0)
+  handledAt   DateTime?
+  nextTryAt   DateTime  @default(now())
+  leaseOwner  String?
+  error       String?
+  createdAt   DateTime  @default(now())
 
   @@index([handledAt, nextTryAt])
 }
 
 model PaystackEvent {
+  paymentMode    String    @default("live")
+  leaseOwner     String?
   id             String    @id
   event          String
   payload        Json
@@ -1854,12 +1890,13 @@ model PaystackEvent {
 }
 
 model PaymentReceipt {
-  reference  String   @id
-  purchaseId String
-  amount     Decimal  @db.Decimal(12, 2)
-  currency   String
-  paidAt     DateTime
-  createdAt  DateTime @default(now())
+  paymentMode String   @default("live")
+  reference   String   @id
+  purchaseId  String
+  amount      Decimal  @db.Decimal(12, 2)
+  currency    String
+  paidAt      DateTime
+  createdAt   DateTime @default(now())
 
   @@index([purchaseId])
 }
@@ -1994,6 +2031,7 @@ enum InvoiceStatus {
 }
 
 model Invoice {
+  paymentMode           String        @default("live")
   id                    String        @id @default(cuid())
   client                Client        @relation(fields: [clientId], references: [id])
   clientId              String
@@ -5610,11 +5648,11 @@ model AgentRequestLog {
   id        String   @id @default(cuid())
   createdAt DateTime @default(now())
 
-  site   Site    @relation(fields: [siteId], references: [id], onDelete: Cascade)
-  siteId String
-  user   User?   @relation(fields: [userId], references: [id], onDelete: Cascade)
-  userId String?
-  pageId String?
+  site            Site    @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  siteId          String
+  user            User?   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId          String?
+  pageId          String?
   selectedFieldId String?
 
   /// `instruction`, or one of the direct actions (`replace_font`, `replace_color`, `replace_content`).
@@ -5638,14 +5676,14 @@ model AgentRequestLog {
   structuralActions Int     @default(0)
   findings          Int     @default(0)
   /// A model answer a rule could have given, by pattern (`find-replace`, `same-style-on-many:color`…). Null when not.
-  candidate   String?
-  explanation String?
-  error       String?
+  candidate         String?
+  explanation       String?
+  error             String?
 
   /// `applied` or `failed` once the person acted on the plan; null while it was only proposed.
-  outcome         String?
-  outcomeAt       DateTime?
-  appliedChanges  Int?
+  outcome        String?
+  outcomeAt      DateTime?
+  appliedChanges Int?
 
   @@index([createdAt])
   @@index([siteId, createdAt])

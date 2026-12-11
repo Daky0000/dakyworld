@@ -1227,3 +1227,12 @@ button.dx-ctr:hover { color:var(--editor-accent); }
 @media (prefers-reduced-motion: reduce) { .dx-tip { animation:none; } }
 /* A label with an explanation says so before it is hovered. */
 .dx-editor :is(label, .dx-lt, .dx-row-l)[data-tip] { cursor:help; text-decoration:underline dotted; text-decoration-color:var(--editor-faint); text-underline-offset:3px; }
+
+/* Touch layouts keep compact artwork inside comfortably sized hit areas. */
+@media (pointer:coarse), (max-width:900px) {
+  .dx-top { min-height:60px; height:auto; padding-top:6px; padding-bottom:6px; }
+  .dx-top :is(.dx-ib,.dx-btn,.dx-modebtn,.dx-pagename,.dx-avatar,.dx-search),
+  .dx-dock button, .dx-seg .dx-ib { min-width:44px; min-height:44px; }
+  .dx-top .dx-grp { gap:2px; }
+  .dx-top .dx-btn { padding-left:8px; padding-right:8px; }
+}

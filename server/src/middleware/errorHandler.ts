@@ -10,6 +10,7 @@ import { WebsiteError } from "../services/website/site.js";
 import { GitHubError, GitHubNotConfiguredError } from "../lib/github.js";
 import { PaystackError } from "../lib/paystack.js";
 import { PaymentRefused } from "../services/payments.js";
+import { PaymentEnvironmentError } from "../lib/paymentMode.js";
 import { CapacityError } from "../lib/capacity.js";
 import { firstLine, reportServerError } from "../services/opsAlert.js";
 
@@ -99,6 +100,11 @@ function reportUnexpected(err: unknown, route: string, reference: string): void 
  */
 export function errorHandler(err: unknown, req: Request, res: Response, _next: NextFunction) {
   res.set("Cache-Control", "private, no-store");
+  if (err instanceof PaymentEnvironmentError) return res.status(409).json({ error: err.message });
+  if (isMalformedRequest(err)) {
+    const status = (err as { status: number }).status;
+    return res.status(status).json({ error: status === 413 ? "This upload is too large. Website imports support files up to 32 MB; upload large videos through the video controls." : "The request body is not valid." });
+  }
   if (err instanceof CapacityError) return res.status(err.status).set("Retry-After", String(err.retryAfter)).json({ error: err.message });
   // The address is wrong, not the server. It used to be a 500 reported to
   // Sentry, so anyone could spend the quota and the Owner's error-burst alert

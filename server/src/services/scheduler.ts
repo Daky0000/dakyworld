@@ -4,6 +4,8 @@ import { placesApiKey } from "./scraping/engineConfig.js";
 import { pruneRateBuckets } from "../lib/rateLimitStore.js";
 import { singleFlight } from "../lib/concurrency.js";
 import { processPaymentWebhookEvents } from "./paymentWebhookEvents.js";
+import { processPaymentActivations } from "./paymentActivations.js";
+import { processPublishNotifications } from "./publishNotifications.js";
 import { backgroundRunAllowed } from "../lib/backgroundOwnership.js";
 import { costControlState } from "./costControl.js";
 import type { ScraperSource } from "@prisma/client";
@@ -134,6 +136,8 @@ async function runTick(now = new Date()) {
     billDuePlans(now),
     processPaystackEvents(now),
     processPaymentWebhookEvents(now),
+    processPaymentActivations(now),
+    processPublishNotifications(now),
     pruneRateBuckets(),
     // Retry after expired ownership leases, including those still active at boot.
     reconcileInterruptedPublishJobs(new Date(now.getTime() - 120_000)),

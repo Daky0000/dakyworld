@@ -17,6 +17,10 @@ process.env.PAYSTACK_MODE = "test";
 process.env.APP_SECRET = "offline-paystack-checks-only";
 process.env.PAYSTACK_USD_GHS_RATE = "12";
 const db = prisma as any;
+db.aiCreditPurchase.findUnique = async () => null;
+db.websitePurchase.findFirst = async () => null;
+db.paymentActivation.upsert = async () => ({});
+db.appSetting.findUnique = async () => null;
 let checks = 0;
 async function check(name: string, fn: () => unknown) { await fn(); checks++; console.log(`PASS ${name}`); }
 let upstream: any = {};
@@ -134,8 +138,8 @@ await check("activation requires consent and a reusable authorization", async ()
 });
 await check("queue failures remain durable and scheduled for retry", async () => {
   db.paystackEvent.findMany = async () => [{ id: "evt", event: "charge.success", payload: { reference: "REF-1" }, attempts: 0 }];
-  db.paystackEvent.updateMany = async () => ({ count: 1 });
-  let update: any; db.paystackEvent.update = async ({ data }: any) => { update = data; return {}; };
+  let update: any;
+  db.paystackEvent.updateMany = async ({ data }: any) => { if (data.error) update = data; return { count: 1 }; };
   resetInvoice(); upstream = verified({ amount: 1 }); await processPaystackEvents();
   assert.ok(update.error); assert.ok(update.nextTryAt > new Date()); assert.equal(update.handledAt, undefined);
 });

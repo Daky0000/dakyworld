@@ -1,5 +1,6 @@
 import type { CarePlanTier, WebsitePlanTier } from "@prisma/client";
 import { prisma } from "../lib/prisma.js";
+import { productionPaymentFilter } from "../lib/paymentMode.js";
 import { WITH_ACCESS, effectivePermissions } from "../lib/accessRoles.js";
 import { stillEntitled } from "./websiteEntitlement.js";
 
@@ -158,7 +159,7 @@ async function activeRetainers(userId: string) {
 
 async function liveSeat(userId: string, email: string) {
   const rows = await prisma.websitePurchase.findMany({
-    where: { setupPaidAt: { not: null }, OR: [{ userId }, { userId: null, email: email.toLowerCase() }] },
+    where: { setupPaidAt: { not: null }, ...productionPaymentFilter(), OR: [{ userId }, { userId: null, email: email.toLowerCase() }] },
     orderBy: [{ activatedAt: "desc" }, { createdAt: "desc" }],
     select: { tier: true, nextBillingAt: true, billingState: true },
   });

@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import type { Prisma, WebsitePurchaseStatus } from "@prisma/client";
 import { prisma } from "../lib/prisma.js";
+import { productionPaymentFilter } from "../lib/paymentMode.js";
 import { requirePermission } from "../middleware/auth.js";
 import { revokeAllSessionsFor } from "../lib/session.js";
 import { subscriptionManagementLink } from "../lib/paystack.js";
@@ -74,18 +75,27 @@ commerceRouter.get("/orders", requirePermission("website.manage"), async (req, r
       ];
     }
 
-    const [rows, byStatus, receipts, active, alerts] = await Promise.all([
+    const [rows, byStatus, receipts, active, alerts, initialPayments, activationAlerts] = await Promise.all([
       prisma.websitePurchase.findMany({ where, include: ORDER_INCLUDE, orderBy: { createdAt: "desc" }, take: 300 }),
-      prisma.websitePurchase.groupBy({ by: ["status"], _count: { _all: true } }),
-      prisma.paymentReceipt.groupBy({ by: ["currency"], _sum: { amount: true }, _count: { _all: true } }),
-      prisma.websitePurchase.findMany({ where: { status: "ACTIVE" }, select: { currency: true, monthlyPrice: true, billingCycle: true, standardRecurringPrice: true } }),
+      prisma.websitePurchase.groupBy({ by: ["status"], where: productionPaymentFilter(), _count: { _all: true } }),
+      prisma.paymentReceipt.groupBy({ by: ["currency"], where: productionPaymentFilter(), _sum: { amount: true }, _count: { _all: true } }),
+      prisma.websitePurchase.findMany({ where: { status: "ACTIVE", ...productionPaymentFilter() }, select: { currency: true, monthlyPrice: true, billingCycle: true, standardRecurringPrice: true } }),
       prisma.paystackEvent.findMany({
         where: { OR: [{ error: { not: null } }, { reviewRequired: true }] },
         select: { id: true, event: true, error: true, createdAt: true, reviewRequired: true },
         take: 20,
         orderBy: { createdAt: "desc" },
       }),
+      prisma.invoice.groupBy({ by: ["currency"], where: { status: "PAID", websitePurchase: { isNot: null }, ...productionPaymentFilter() }, _sum: { amountTotal: true }, _count: { _all: true } }),
+      prisma.paymentActivation.findMany({ where: { completedAt: null, error: { not: null } }, select: { invoiceId: true, error: true, createdAt: true }, take: 20, orderBy: { createdAt: "asc" } }),
     ]);
+    const collected = new Map<string, { currency: string; amount: number; payments: number }>();
+    for (const row of initialPayments) collected.set(row.currency, { currency: row.currency, amount: money(row._sum.amountTotal), payments: row._count._all });
+    for (const row of receipts) {
+      const total = collected.get(row.currency) ?? { currency: row.currency, amount: 0, payments: 0 };
+      total.amount += money(row._sum.amount); total.payments += row._count._all;
+      collected.set(row.currency, total);
+    }
 
     // Monthly recurring revenue, per currency. An annual plan counts as a
     // twelfth of its renewal price, because that is what it is worth a month.
@@ -99,11 +109,11 @@ commerceRouter.get("/orders", requirePermission("website.manage"), async (req, r
       orders: rows.map(orderView),
       summary: {
         byStatus: Object.fromEntries(byStatus.map((s) => [s.status, s._count._all])),
-        collected: receipts.map((r) => ({ currency: r.currency, amount: money(r._sum.amount), payments: r._count._all })),
+        collected: [...collected.values()],
         activeSubscriptions: active.length,
         mrr: Object.entries(mrr).map(([currency, amount]) => ({ currency, amount: Math.round(amount * 100) / 100 })),
       },
-      paymentAlerts: alerts,
+      paymentAlerts: [...alerts, ...activationAlerts.map(job => ({ id: job.invoiceId, event: "payment.activation", error: job.error, createdAt: job.createdAt, reviewRequired: true }))],
     });
   } catch (error) { next(error); }
 });

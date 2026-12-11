@@ -1,7 +1,8 @@
 import crypto from "node:crypto";
 import { decryptSecret } from "../lib/secrets.js";
 import { websitePaymentQuote } from "./paymentQuote.js";
-import { PaystackError, cancelSubscription } from "../lib/paystack.js";
+import { PaystackError, cancelSubscription, paystackMode } from "../lib/paystack.js";
+import { assertPaymentMode } from "../lib/paymentMode.js";
 import type { ManagedBookingStatus, WebsitePurchaseStatus } from "@prisma/client";
 import { prisma } from "../lib/prisma.js";
 import { createNumberedInvoice } from "./invoiceNumber.js";
@@ -138,6 +139,8 @@ type PurchaseInput = {
 };
 
 export async function startWebsitePurchase(input: PurchaseInput) {
+  const paymentMode = await paystackMode();
+  if (!paymentMode) throw new PaystackError("Payments are not connected. Please try again later.", 503);
   const tierKey = WEBSITE_TIERS[input.productKey];
   const tierPlan = WEBSITE_TIER_PLANS[tierKey];
   const product = await prisma.product.findFirst({ where: { key: input.productKey, active: true } });
@@ -188,12 +191,12 @@ export async function startWebsitePurchase(input: PurchaseInput) {
   try {
     records = await createNumberedInvoice(invoiceNumber => prisma.$transaction(async tx => {
       const invoice = await tx.invoice.create({ data: {
-        clientId: client.id, invoiceNumber, currency: quote.currency, amountTotal: upfrontAmount,
+        clientId: client.id, invoiceNumber, currency: quote.currency, amountTotal: upfrontAmount, paymentMode,
         dueDate: new Date(Date.now() + 7 * 86_400_000),
         lineItems: { create: [{ description: lineItemDescription, quantity: 1, unitPrice: upfrontAmount, amount: upfrontAmount }] },
       } });
       const purchase = await tx.websitePurchase.create({ data: {
-        clientId: client.id, invoiceId: invoice.id, productId: product.id, tier: WEBSITE_TIERS[input.productKey],
+        clientId: client.id, invoiceId: invoice.id, productId: product.id, tier: WEBSITE_TIERS[input.productKey], paymentMode,
         businessName: input.businessName, contactName: input.contactName, email: input.email.toLowerCase(), phone: input.phone,
         websiteUrl: input.websiteUrl, notes: input.notes ? `${input.notes} | ${terms}` : terms,
         compatibilityStatus: compatibility.status, compatibilityNotes: compatibility.notes, monthlyPrice, setupPrice, currency: quote.currency,
@@ -270,6 +273,7 @@ export function publicPurchase<T extends { paymentAuthorization: string | null; 
 export async function updatePurchaseStatus(id: string, status: WebsitePurchaseStatus) {
   const purchase = await prisma.websitePurchase.findUnique({ where: { id }, include: { product: true } });
   if (!purchase) throw new PaystackError("That website purchase no longer exists.", 404);
+  assertPaymentMode(purchase.paymentMode, await paystackMode());
   if (status === "CANCELLED") {
     if (purchase.billingState === "CREATING" || purchase.billingState === "UNCERTAIN") throw new PaystackError("Subscription creation needs reconciliation before cancellation.", 409);
     if (!purchase.setupPaidAt && purchase.invoiceId && await prisma.paymentAttempt.findUnique({ where: { invoiceId: purchase.invoiceId } })) throw new PaystackError("The hosted checkout may still be payable. Reconcile it before cancelling this purchase.", 409);

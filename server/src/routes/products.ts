@@ -12,6 +12,7 @@ import { reconcilePurchaseSubscription } from "../services/paystackEvents.js";
 import { countryForIp } from "../lib/geoCountry.js";
 import { resolveCurrency } from "../services/websitePricing.js";
 import { settleFromProvider } from "../services/payments.js";
+import { productionPaymentFilter } from "../lib/paymentMode.js";
 import { issueToken } from "../services/accountAccess.js";
 import { customerAppUrl } from "../services/emailSender.js";
 import { RETAINER_PRODUCT_KEYS, startRetainerPurchase, type RetainerPlanKey } from "../services/retainerCheckout.js";
@@ -143,7 +144,7 @@ publicProductsRouter.post("/website-payment-status", paymentStatusRateLimit, asy
       }
     }
 
-    const purchaseFields = { id: true, setupPaidAt: true, status: true, billingState: true, email: true, contactName: true, userId: true, invoiceId: true, accountCreated: true } as const;
+    const purchaseFields = { id: true, paymentMode: true, setupPaidAt: true, status: true, billingState: true, email: true, contactName: true, userId: true, invoiceId: true, accountCreated: true } as const;
     let purchase = null;
     // Whether the caller holds the checkout key. It is a UUID the checkout page
     // made and kept in its own sessionStorage, and it never appears in a URL, so
@@ -175,7 +176,7 @@ publicProductsRouter.post("/website-payment-status", paymentStatusRateLimit, asy
 
     if (!purchase) return res.status(404).json({ error: "Checkout not found." });
 
-    const isPaid = Boolean(purchase.setupPaidAt);
+    const isPaid = Boolean(purchase.setupPaidAt) && (!productionPaymentFilter().paymentMode || purchase.paymentMode === "live");
     if (!isPaid) {
       return res.json({ paid: false, status: purchase.status, billingState: purchase.billingState });
     }

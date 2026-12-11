@@ -2,6 +2,8 @@ import { useCallback, useEffect, useId, useRef, useState, type ReactNode, type R
 import { createPortal } from "react-dom";
 import { Button } from "./ui";
 
+const dialogStack: HTMLElement[] = [];
+
 /**
  * Keyboard behaviour every modal decision needs: focus moves into the dialog,
  * Tab stays inside it, Escape cancels (unless something is in flight), and
@@ -15,18 +17,23 @@ export function useDialogFocus(panel: RefObject<HTMLElement | null>, onCancel: (
   cancel.current = onCancel;
   pending.current = busy;
   useEffect(() => {
+    const current = panel.current;
+    if (!current) return;
+    dialogStack.push(current);
     const previous = document.activeElement;
     const initial = panel.current?.querySelector<HTMLElement>("[data-autofocus] button, [data-autofocus]") ?? panel.current;
     initial?.focus();
     const onKey = (event: KeyboardEvent) => {
+      if (dialogStack.at(-1) !== current) return;
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
+        event.stopImmediatePropagation();
         if (!pending.current) cancel.current();
         return;
       }
       if (event.key !== "Tab") return;
-      const focusable = Array.from(panel.current?.querySelectorAll<HTMLElement>("button:not([disabled]), a[href], input:not([disabled]), textarea:not([disabled]), select:not([disabled])") ?? []);
+      const focusable = Array.from(panel.current?.querySelectorAll<HTMLElement>("button:not([disabled]), a[href], input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex='0']") ?? []).filter(element => element.getClientRects().length > 0 && getComputedStyle(element).visibility !== "hidden");
       const first = focusable[0], last = focusable.at(-1);
       if (!first) { event.preventDefault(); return; }
       if (event.shiftKey && (document.activeElement === first || document.activeElement === panel.current)) { event.preventDefault(); last?.focus(); }
@@ -35,7 +42,10 @@ export function useDialogFocus(panel: RefObject<HTMLElement | null>, onCancel: (
     document.addEventListener("keydown", onKey, true);
     return () => {
       document.removeEventListener("keydown", onKey, true);
-      if (previous instanceof HTMLElement) previous.focus();
+      const top = dialogStack.at(-1) === current;
+      const index = dialogStack.indexOf(current);
+      if (index >= 0) dialogStack.splice(index, 1);
+      if (top && previous instanceof HTMLElement && previous.isConnected) previous.focus();
     };
   }, [panel]);
 }

@@ -1,5 +1,6 @@
 import type { CarePlanTier } from "@prisma/client";
 import { prisma } from "../lib/prisma.js";
+import { paystackMode } from "../lib/paystack.js";
 import { createNumberedInvoice } from "./invoiceNumber.js";
 import { raisePayment, PaymentRefused } from "./payments.js";
 import { TIER_LABEL, priceForTier, foundingRateEnd } from "./carePlanCatalogue.js";
@@ -74,6 +75,8 @@ function returnUrl(candidate: string | null | undefined): string {
 }
 
 export async function startRetainerPurchase(input: RetainerPurchaseInput) {
+  const paymentMode = await paystackMode();
+  if (!paymentMode) throw new PaymentRefused("Payments are not connected.", 503);
   const tier = RETAINER_PRODUCT_KEYS[input.plan];
   const pricing = await priceForTier(tier, "FOUNDING");
   if (!pricing) throw new PaymentRefused(`${TIER_LABEL[tier]} has no published price, so it cannot be bought online. Contact us instead.`, 409);
@@ -113,6 +116,7 @@ export async function startRetainerPurchase(input: RetainerPurchaseInput) {
         clientId: client.id,
         carePlanId: plan.id,
         invoiceNumber,
+        paymentMode,
         currency: "GHS",
         amountTotal,
         dueDate: new Date(Date.now() + 7 * 86_400_000),

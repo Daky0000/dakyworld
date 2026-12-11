@@ -17,8 +17,9 @@ const retrieve = stripe.checkout.sessions.retrieve;
 const originalUpsert = prisma.paymentWebhookEvent.upsert;
 const client = await prisma.client.create({ data: { name: "Webhook check", email: `${suffix}@example.invalid` } });
 const invoice = await prisma.invoice.create({ data: { clientId: client.id, invoiceNumber: suffix, dueDate: new Date(),
-  amountTotal: 36, currency: "GHS", status: "SENT", paymentProvider: "stripe", paymentRef: reference, stripePaymentIntentId: reference } });
+  amountTotal: 36, currency: "GHS", paymentMode: "test", status: "SENT", paymentProvider: "stripe", paymentRef: reference, stripePaymentIntentId: reference } });
 const session = { id: reference, mode: "payment", payment_status: "paid", currency: "ghs", amount_total: 3600,
+  livemode: false,
   metadata: { invoiceId: invoice.id }, payment_method_types: ["card"] };
 stripe.checkout.sessions.retrieve = (async () => session) as unknown as typeof retrieve;
 const app = express();

@@ -2,6 +2,7 @@ import type { WebsiteActor } from "./websiteActor.js";
 import type { Request } from "express";
 import type { Prisma, WebsitePlanTier } from "@prisma/client";
 import { prisma } from "../lib/prisma.js";
+import { productionPaymentFilter } from "../lib/paymentMode.js";
 import { IS_PRODUCTION } from "../middleware/auth.js";
 import { assertWebsiteSiteAccess } from "./websiteAccess.js";
 import { RETAINER_TIERS, retainerFor, tierRank } from "./entitlements.js";
@@ -167,6 +168,7 @@ async function liveSubscription(userId: string, email: string) {
       // or the first charge was declined" without naming a single status — and
       // it cannot fall behind when a status is added.
       setupPaidAt: { not: null },
+      ...productionPaymentFilter(),
       OR: [{ userId }, { userId: null, email: email.toLowerCase() }],
     },
     orderBy: [{ activatedAt: "desc" }, { createdAt: "desc" }],
@@ -278,7 +280,7 @@ async function loadEntitlement(req: WebsiteActor): Promise<Entitlement> {
     };
   }
 
-  const isStaff = req.permissions?.has(STAFF_PERMISSION) || Boolean(user.accessRole?.superAdmin);
+  const isStaff = !user.accessRole?.external && (req.permissions?.has(STAFF_PERMISSION) || Boolean(user.accessRole?.superAdmin));
   return {
     userId: user.id,
     email: user.email,
@@ -312,7 +314,7 @@ export async function sitePayer(siteId: string, now = new Date()) {
   const site = await prisma.site.findUnique({ where: { id: siteId }, select: { clientId: true } });
   if (!site?.clientId) return null;
   const rows = await prisma.websitePurchase.findMany({
-    where: { clientId: site.clientId, setupPaidAt: { not: null } },
+    where: { clientId: site.clientId, setupPaidAt: { not: null }, ...productionPaymentFilter() },
     orderBy: [{ activatedAt: "desc" }, { createdAt: "desc" }],
     select: { id: true, tier: true, currency: true, activatedAt: true, createdAt: true, nextBillingAt: true, billingState: true, userId: true, email: true },
   });

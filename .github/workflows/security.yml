@@ -139,9 +139,8 @@ jobs:
         working-directory: server/client
       - run: npx playwright install --with-deps chromium
         working-directory: server/client
-      # These two have current UI expectations. The remaining legacy browser
-      # checks stay runnable locally while their selectors are brought up to date.
-      - run: npm run checks:browser -- builderUsability.mjs paystack-checkout.mjs
+      # Run the maintained browser suite, including publishing, isolation, and media.
+      - run: npm run checks:browser
         working-directory: server
 
   website:
