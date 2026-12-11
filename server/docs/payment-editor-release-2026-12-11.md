@@ -39,3 +39,11 @@ The production preflight at 16:38 UTC verified the stored historical mode as tes
 A successful live charge, refund, real renewal, provider dashboard webhook registration, and a new publish to a test website are separate operational checks. This release does not claim those transactions were performed. No live payment or email is created merely to prove deployment.
 
 The original audit remains available as a historical record. Larger architectural recommendations, including isolated remote source-build infrastructure, streaming archive ingestion, splitting the editor component, and a broad compatibility/readiness redesign, remain future work.
+
+## Observed production rollout
+
+API and worker both successfully deployed commit `af6e565941d3f4e797cfcbd4c3302fd77cc99594` on 11 December 2026. All 104 migrations are applied. Paystack live mode was enabled at 16:46 UTC after verifying the live key and historical classification. A separate worker check at 16:47 UTC confirmed live mode and the production live-only payment filter after the settings-cache expiry window.
+
+Six historical test purchases and eight test attempts remain preserved; there were zero live purchases at activation. Uploaded source execution is disabled in the deployed application. The public website, editor, and app returned HTTP 200. Database readiness, worker heartbeat, and the GHS public payment quote passed after activation.
+
+GitHub CI passed typecheck/build, credentials, dependency policy, editor browser checks, and website metadata/link checks. The full database regression job was still running at the time of this rollout entry; the focused database checks described above passed locally. No real charge, refund, renewal, publish, or notification was created for rollout verification.
