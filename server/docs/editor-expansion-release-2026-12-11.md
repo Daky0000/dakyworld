@@ -54,4 +54,4 @@ API and worker successfully deployed `cd21ffce4435ab5a7c60997cbe897def8254666b`.
 
 Post-deployment readiness returned HTTP 200 with the database up and a two-second worker heartbeat. Desktop (1440 px) and phone (390 px) sign-in smoke checks returned HTTP 200, fitted the viewport and reported zero browser runtime errors. The unauthenticated checkpoint endpoint returned HTTP 401. Public product copy was verified live. The local test PostgreSQL instance was shut down cleanly.
 
-The release CI passed typecheck/build, the full browser job, dependency policy, credential scanning and website metadata/link checks. The full database CI job was still running when this entry was written; its final result is available in [the release CI run](https://github.com/Daky0000/dakyworld/actions/runs/48886597819).
+All release CI jobs passed, including the full database regression suite, browser suite, typecheck/build, dependency policy, credential scanning and website metadata/link checks. See [the successful release CI run](https://github.com/Daky0000/dakyworld/actions/runs/48886597819).
