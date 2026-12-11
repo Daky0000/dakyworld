@@ -17,6 +17,20 @@ The editor supports imported or repository-backed HTML pages, and a source workf
 
 ## Available workflows
 
+### Editor reliability and organization update — 11 December 2026
+
+History now includes unpublished draft checkpoints. A successful nonempty draft save creates at most one automatic snapshot every five minutes. Each page retains 100 automatic snapshots and 50 named checkpoints. Snapshots over 8 MB are excluded; named saves explain the limit. A preview precedes restoration, the current draft is checkpointed first, and source hashes plus draft revisions refuse stale restoration. Shared components keep their current version when a page checkpoint is restored.
+
+Unsaved work has tab-local recovery and a browser-local copy retained for up to 30 days when storage is available. Router blocking covers Back, Forward and programmatic navigation. Successful saves clear only this tab's recovery copy. Undo history survives revisiting a page in the same tab when its saved revision still matches, bounded to 60 steps and 2 MB of session storage.
+
+Layers supports personal names and locks, wrapping eligible content in a group, and moving eligible flow content into another plain container. Personal locks also cover descendants, but are browser organization rather than server permissions; global theme changes can still affect inherited styles. Server checks refuse cycles, stale drafts, linked shared elements, and unsafe form/table/interactive destinations. The existing shared-component workflow and global brand-style rollout remain the way to reuse designs across pages.
+
+The canvas offers parent bounds and padding handles with 4 px snapping, Alt for 1 px adjustments, and arrow-key controls. Layout presets provide stacks, wrapping rows, two-column grids and centered content. Responsive scope is stated beside style controls; padding edits use the selected breakpoint. Optional history, assistant and quality panels load on demand.
+
+Checks inspects the rendered viewport for local link targets, placeholder links, image loading, missing alt attributes, heading order, accessible names, unlabeled fields, oversized elements and contrast on solid backgrounds. It scans at most 2,000 elements and reports partial scans. It does not probe external URLs or certify accessibility. Findings can select an editable element, and Publish links to these checks. Reports show the inspected width and time rather than claiming all viewport sizes were checked.
+
+The media library adds search, persistent folders, byte sizes and an on-demand page-reference map. Existing server image optimization, crop/focal-point controls and deletion safeguards remain in place. Brand theme changes can be previewed without saving, then applied against the preview's revision and source hash. SEO title, description, canonical, indexing and social preview controls remain in the SEO panel. AI proposals support selecting individual structural changes, stale-preview rejection and failure-aware application. Presence is stored across API replicas, expires after 45 seconds, and keeps each browser tab separate.
+
 The visual sidebar includes a searchable Layers tree in document order, expand/collapse controls, changed/error filters, keyboard navigation and selection breadcrumbs. Filtering preserves ancestor context so nested elements remain understandable.
 
 - **Sites:** connect a public address and optional GitHub repository, scan existing pages, or import HTML files (up to 2 MB). Additional pages can be imported into an existing site. JavaScript app shells without rendered content are refused with a source-editor explanation.

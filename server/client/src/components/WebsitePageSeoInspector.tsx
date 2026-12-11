@@ -117,6 +117,15 @@ export function WebsitePageSeoInspector({
   const [brandSurface, setBrandSurface] = useState("#FFFFFF");
   const [brandInk, setBrandInk] = useState("#0D1526");
   const [applyBrandColors, setApplyBrandColors] = useState(false);
+  const [themePreview, setThemePreview] = useState<{ html: string; revision: number; sourceHash: string; context: string } | null>(null);
+  const themeContext = JSON.stringify([siteId, pageId, fontPairId, brandPrimary, brandSurface, brandInk, applyBrandColors]);
+  const previewTheme = useMutation({
+    mutationFn: async () => ({ ...await api.post<{ html: string; revision: number; sourceHash: string }>(`/website/sites/${siteId}/seo/brand-theme/preview`, {
+      pageId, fontPairId, primaryColor: brandPrimary, surfaceColor: brandSurface, textColor: brandInk, applyColorOverrides: applyBrandColors,
+    }), context: themeContext }),
+    onSuccess: setThemePreview,
+    onError: error => setErrorMsg(error.message),
+  });
 
   // Page Speed & Link Security Score (#3)
   const [speedScore, setSpeedScore] = useState<number | null>(null);
@@ -339,6 +348,7 @@ export function WebsitePageSeoInspector({
 
   const brandThemeMutation = useMutation({
     mutationFn: async (targetFontPair: typeof fontPairId) => {
+      if (!themePreview || themePreview.context !== themeContext) throw new Error("Preview this theme before applying it.");
       setErrorMsg(null);
       setStatusMsg(null);
       return api.post<{ ok: boolean; label: string }>(`/website/sites/${siteId}/seo/brand-theme`, {
@@ -348,9 +358,12 @@ export function WebsitePageSeoInspector({
         surfaceColor: brandSurface,
         textColor: brandInk,
         applyColorOverrides: applyBrandColors,
+        ifRevision: themePreview.revision,
+        sourceHash: themePreview.sourceHash,
       });
     },
     onSuccess: (res) => {
+      setThemePreview(null);
       setStatusMsg(res.label);
       void qc.invalidateQueries({ queryKey: ["website", "page", pageId] });
       onDraftUpdated?.();
@@ -668,9 +681,11 @@ export function WebsitePageSeoInspector({
               </div>
             </div>
           </div>
+          <button type="button" className="w-full rounded-lg border border-line px-2.5 py-2 text-xs" disabled={previewTheme.isPending || readOnly} onClick={() => previewTheme.mutate()}>{previewTheme.isPending ? "Preparing theme preview…" : "Preview typography and palette"}</button>
+          {themePreview?.context === themeContext && <><p className="text-xs text-muted">Preview only. Apply creates a draft on this page. Nothing is published.</p><iframe title="Brand theme preview" sandbox="" referrerPolicy="no-referrer" srcDoc={themePreview.html} className="h-72 w-full border border-line bg-white" /></>}
           <button
             type="button"
-            disabled={brandThemeMutation.isPending}
+            disabled={brandThemeMutation.isPending || readOnly || themePreview?.context !== themeContext}
             onClick={() => brandThemeMutation.mutate(fontPairId)}
             className="w-full rounded-lg border border-line bg-white px-2.5 py-1.5 text-[11px] font-semibold text-ink transition hover:bg-cream disabled:opacity-50"
           >

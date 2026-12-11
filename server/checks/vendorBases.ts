@@ -60,6 +60,14 @@ console.log("\nApify");
   // not — which is the point. A module constant would have frozen the real
   // address at import and this would silently reach api.apify.com.
   const { getActor } = await import("../src/lib/apify.js");
+  const settings = await import("../src/lib/settings.js");
+  const { prisma } = await import("../src/lib/prisma.js");
+  const database = new URL(process.env.DATABASE_URL ?? "postgresql://invalid/invalid");
+  if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/(test|check|editor)/i.test(database.pathname)) throw new Error("Use an isolated local test database for vendor fixtures.");
+  delete process.env.APIFY_TOKEN;
+  const originalFindSetting = prisma.appSetting.findUnique.bind(prisma.appSetting);
+  (prisma.appSetting as any).findUnique = (args: any) => args.where.key === "apify.token" ? Promise.resolve(null) : originalFindSetting(args);
+  settings.clearSettingsCache();
 
   // No token, no request. The client refuses before it reaches the wire, and
   // pointing the vendor elsewhere must not change that — a stub is a different
@@ -77,7 +85,6 @@ console.log("\nApify");
   // The settings cache remembers the miss from the call above, and it is
   // per-process — the same reason `writers/brief.ts` reads its override with a
   // direct query rather than through `getSetting`.
-  const settings = await import("../src/lib/settings.js");
   settings.clearSettingsCache();
   try {
     await getActor("some~actor");
@@ -87,8 +94,9 @@ console.log("\nApify");
   }
   const hit = seen.find((entry) => entry.path.startsWith("/v2/acts/"));
   check("a request goes to the stub, not to api.apify.com", Boolean(hit), seen.map((e) => e.path).join(", ") || "nothing arrived");
-  check("and it carries the credential the real path would", hit?.auth?.includes("stub-token") === true, `${hit?.auth}`);
+  check("and it carries the credential the real path would", hit?.auth?.includes("stub-token") === true, "Authorization differs from the fixture token");
   delete process.env.APIFY_TOKEN;
+  prisma.appSetting.findUnique = originalFindSetting;
 }
 
 console.log("\nSlack");
@@ -106,7 +114,7 @@ console.log("\nSlack");
   }
   const hit = seen.find((entry) => entry.path === "/api/chat.postMessage");
   check("a card goes to the stub, not to slack.com", Boolean(hit), seen.map((e) => e.path).join(", ") || "nothing arrived");
-  check("and it still sends the credential the real path would", hit?.auth?.includes("xoxb-stub") === true, `${hit?.auth}`);
+  check("and it still sends the credential the real path would", hit?.auth?.includes("xoxb-stub") === true, "Authorization differs from the fixture token");
 
   const { prisma } = await import("../src/lib/prisma.js");
   await prisma.appSetting.deleteMany({ where: { key: { in: ["slack.botToken", "slack.defaultChannel"] } } });

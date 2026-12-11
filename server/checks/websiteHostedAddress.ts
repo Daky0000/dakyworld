@@ -9,9 +9,8 @@
  * customers were shown a dead address; and were it ever pointed at the app,
  * every customer's script would run same-site with os.dakyx.com. So:
  *
- *  1. **The fallback is never a dakyx.com address** — through the real
- *     `POST /sites`, not only the helper, because the helper being right says
- *     nothing about whether the route still uses it.
+ *  1. Without a hosting domain, POST /sites returns the supported path-based
+ *     address. Customer HTML at that address must remain in an opaque sandbox.
  *  2. **The boot fix-up gives placeholder addresses the real one** once a host
  *     domain is set, and turns a stale dakyx.com one into the `.invalid`
  *     placeholder while there is none.
@@ -44,6 +43,8 @@ const { assetUrl } = await import("../src/services/websiteAssets.js");
 const { adoptHostedAddresses, registerWebsiteManagement } = await import("../src/services/websiteManagement.js");
 const { hostedPublicUrl } = await import("../src/services/websiteHosting.js");
 const { reachableAddress } = await import("../client/src/lib/websiteAddress.js");
+const { websitePagesRouter } = await import("../src/routes/websitePages.js");
+const { appUrl } = await import("../src/services/emailSender.js");
 
 let checks = 0;
 function check(name: string, condition: unknown) { assert.ok(condition, name); checks++; }
@@ -78,6 +79,7 @@ try {
     loadPage: async () => { throw new Error("Not used by POST /sites."); },
   });
   app.use("/api/website", router);
+  app.use("/website", websitePagesRouter);
   app.use((error: { status?: number; message?: string }, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     res.status(error.status ?? 500).json({ error: error.message });
   });
@@ -93,14 +95,23 @@ try {
     equal("a website with no address of its own can still be started", response.status, 201);
     createdId = ((await response.json()) as { id: string }).id;
     siteIds.push(createdId);
+    const fallbackSite = await prisma.site.findUniqueOrThrow({ where: { id: createdId } });
+    await prisma.sitePage.upsert({ where: { siteId_path: { siteId: createdId, path: "/" } },
+      create: { siteId: createdId, path: "/", filePath: "index.html", title: "Fallback", publishedHtml: "<h1>Sandboxed fallback</h1>" },
+      update: { publishedHtml: "<h1>Sandboxed fallback</h1>" } });
+    const fallback = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/website/${fallbackSite.slug}`);
+    equal("the path-based address serves the published page", fallback.status, 200);
+    const policy = fallback.headers.get("content-security-policy") ?? "";
+    check("customer pages run in a sandbox", /sandbox\s/.test(policy));
+    check("the sandbox does not share the app origin", !/sandbox[^;]*allow-same-origin/.test(policy));
   } finally {
     await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
   }
   const created = await prisma.site.findUniqueOrThrow({ where: { id: createdId } });
-  check("the route gives it the placeholder, not a dakyx.com address", host(created.publicUrl).endsWith(".hosting.invalid") && notDakyx(created.publicUrl));
-  equal("…built from its slug", created.publicUrl, `https://${created.slug}.hosting.invalid`);
+  equal("the route gives it the supported path-based fallback", created.publicUrl, `${(await appUrl()).replace(/\/+$/, "")}/website/${created.slug}`);
   // The screens' half: the address they would link to is the one they leave out.
-  equal("the screens do not offer the placeholder as an address to open", reachableAddress(created.publicUrl), null);
+  equal("the screens offer the path-based address", reachableAddress(created.publicUrl), created.publicUrl);
+  equal("the screens still hide an unavailable legacy placeholder", reachableAddress(`https://${created.slug}.hosting.invalid`), null);
   equal("…but do offer a real one", reachableAddress("https://shop.dakyxsites.test/about"), "https://shop.dakyxsites.test/about");
   equal("…and nothing for no address at all", reachableAddress(""), null);
 
@@ -130,7 +141,7 @@ try {
   equal("…under the hosted label, where the site has one", (await read(relabelled.id)).publicUrl, `https://${mark}-relabelled-live.dakyxsites.test`);
   equal("…keeping its path", (await read(withPath.id)).publicUrl, `https://${withPath.slug}.dakyxsites.test/shop`);
   equal("…so every published picture's address is unchanged", assetUrl(await read(withPath.id), "assets/dw/x.png"), assetUrl(withPath, "assets/dw/x.png"));
-  equal("the website started through the route is given it too", (await read(createdId)).publicUrl, `https://${created.slug}.dakyxsites.test`);
+  equal("a working path-based address is preserved when a hosting domain is added", (await read(createdId)).publicUrl, created.publicUrl);
   for (const site of untouched) {
     equal(`never ${site.name.slice(mark.length + 1)}: ${site.publicUrl}`, (await read(site.id)).publicUrl, site.publicUrl);
   }
@@ -141,7 +152,7 @@ try {
   const again = await Promise.all(siteIds.map(read));
   equal("a second run writes nothing — not even updatedAt moves", again, settled);
 
-  console.log(`websiteHostedAddress: ${checks} checks passed — no dakyx.com fallback, placeholders adopted once a domain is set, repositories and real domains left alone, idempotent.`);
+console.log(`websiteHostedAddress: ${checks} checks passed — sandboxed path fallback, placeholders adopted once a domain is set, working addresses preserved, idempotent.`);
 } finally {
   await prisma.site.deleteMany({ where: { id: { in: siteIds } } });
   for (const row of before) {

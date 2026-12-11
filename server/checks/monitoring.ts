@@ -570,7 +570,7 @@ try {
         // Answered exactly as it always was; only the report is withheld.
         (await fetch(`${base}/api/leads`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{" })).status,
       ];
-      assert.deepEqual(statuses, [409, 404, 400, 503, 500], "each refusal still reaches the person as it did");
+      assert.deepEqual(statuses, [409, 404, 400, 503, 400], "malformed JSON is a client refusal and is not reported as a server crash");
       await Sentry.flush(2000);
       assert.equal(events().length, 0, `nothing reported, got ${events().map((event) => event.exception?.values?.[0]?.value).join(" | ")}`);
       // The negative is only worth something if the positive still fires on

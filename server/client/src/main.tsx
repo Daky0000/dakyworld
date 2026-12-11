@@ -2,7 +2,7 @@ import { QueuedWork } from "./components/QueuedWork";
 import { queryClient } from "./lib/queryPolicy";
 import React, { Suspense, lazy } from "react";
 import ReactDOM from "react-dom/client";
-import { BrowserRouter } from "react-router-dom";
+import { createBrowserRouter, RouterProvider } from "react-router-dom";
 import { QueryClientProvider } from "@tanstack/react-query";
 import App from "./App";
 import { Login } from "./pages/Login";
@@ -55,15 +55,13 @@ function Gate() {
   return user ? <><App /><QueuedWork /></> : <Login />;
 }
 
+const router = createBrowserRouter([{ path: "*", element: <ErrorBoundary label="app"><Gate /></ErrorBoundary> }]);
+
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
-        <BrowserRouter>
-          <ErrorBoundary label="app">
-            <Gate />
-          </ErrorBoundary>
-        </BrowserRouter>
+        <RouterProvider router={router} />
       </AuthProvider>
     </QueryClientProvider>
   </React.StrictMode>

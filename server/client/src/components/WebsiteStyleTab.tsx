@@ -87,6 +87,7 @@ export function WebsiteStyleTab(props: Props) {
 
   return (
     <fieldset disabled={readOnly} className="dx-style">
+      <p className="dx-hint dx-pad" role="status">{device === "desktop" ? "Base styles apply to every screen unless overridden." : device === "tablet" ? "Tablet overrides apply at 1024px and below, including phones unless overridden." : "Phone overrides apply at 640px and below."}</p>
       {/* No line naming the screen size: the device switch in the bar says it
           (removed on purpose 12 Oct 2026). What earns a line is something to
           act on — overrides that only this screen size has, and a way to drop them. */}
@@ -171,6 +172,15 @@ function LayoutSection({ c, facts, effective, changed }: SectionProps & { facts:
   const props = ["display", "flex-direction", "justify-content", "align-items", "align-content", "flex-wrap", "row-gap", "column-gap", "grid-template-columns", "grid-template-rows", "grid-auto-flow", "justify-items", "align-self", "order", "flex-grow", "flex-shrink", "flex-basis", "grid-column", "grid-row"];
   return (
     <StyleSection name="layout" title="Layout" open={facts.kind === "container"} changed={changed(props)} summary={DISPLAY_BUTTONS.concat(DISPLAY_MORE).find((option) => option.value === display)?.label ?? display}>
+      {facts.kind === "container" && <label className="dx-f">Quick layout<select aria-label="Quick layout" value="" onChange={e => {
+        const presets: Record<string, Record<string, string>> = {
+          stack: { display: "flex", "flex-direction": "column", "align-items": "stretch", "gap": "16px", "flex-wrap": "nowrap" },
+          row: { display: "flex", "flex-direction": "row", "align-items": "center", "gap": "16px", "flex-wrap": "wrap" },
+          grid: { display: "grid", "grid-template-columns": "repeat(2, minmax(0, 1fr))", "gap": "16px" },
+          center: { display: "flex", "flex-direction": "column", "align-items": "center", "justify-content": "center", "gap": "16px" },
+        };
+        if (presets[e.target.value]) c.setMany(presets[e.target.value], true);
+      }}><option value="">Choose a layout</option><option value="stack">Vertical stack</option><option value="row">Wrapping row</option><option value="grid">Two equal columns</option><option value="center">Centered content</option></select><span className="dx-hint">Applies to the selected screen size. Undo restores the previous layout.</span></label>}
       <div className="dx-f">
         <Buttons c={c} label="Display" property="display" options={DISPLAY_BUTTONS} />
         <select

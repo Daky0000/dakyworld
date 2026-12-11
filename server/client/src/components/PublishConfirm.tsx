@@ -25,6 +25,7 @@ export function PublishConfirm({
   onConfirm,
   onCancel,
   onFullReview,
+  onQualityChecks,
 }: {
   siteName: string;
   pageTitle: string;
@@ -39,6 +40,7 @@ export function PublishConfirm({
   onConfirm: () => void;
   onCancel: () => void;
   onFullReview?: () => void;
+  onQualityChecks?: () => void;
 }) {
   const panel = useRef<HTMLDivElement>(null);
   const titleId = useId();
@@ -73,6 +75,7 @@ export function PublishConfirm({
           </ul>
           {sharedNote && <p className="mt-3 rounded-lg bg-cream px-3 py-2 text-xs text-muted">{sharedNote}</p>}
           <p className="mt-4 text-xs leading-relaxed text-muted">{when}</p>
+          {onQualityChecks && <Button variant="ghost" size="sm" onClick={onQualityChecks} disabled={pending}>Check accessibility, links, images and layout</Button>}
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-6 py-4">
           {onFullReview ? <Button variant="ghost" size="sm" onClick={onFullReview} disabled={pending}>Full review…</Button> : <span />}

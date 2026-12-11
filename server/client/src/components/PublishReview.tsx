@@ -437,7 +437,7 @@ export function PublishReview({
                       )}
                       {guard.safeToPublish && guard.warnings.length === 0 && (
                         <p className="text-positive-text">
-                          No broken links · No mobile overflow · Proper contrast & alt text verified.
+                          No issues found by these checks. Review rendered layouts and accessibility before publishing.
                         </p>
                       )}
                     </div>

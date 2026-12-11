@@ -573,7 +573,7 @@ export function runPublishGuardChecks(input: {
   } else if (warnings.length > 0) {
     summary = `Ready to publish: ${passedCount} checks passed, ${warnings.length} warning: ${warnings[0].description}`;
   } else {
-    summary = `Ready to publish: ${passedCount} checks passed. No broken links or mobile overflow detected.`;
+    summary = `Ready to publish: ${passedCount} checks passed. Rendered layout and accessibility still require review.`;
   }
 
   return {

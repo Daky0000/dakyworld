@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { FieldEdit, SharedFieldScope, SiteFieldRow } from "../lib/types";
 import { layerAncestors, visibleWebsiteLayers, websiteLayerNavigation, websiteLayerTabStop, websiteLayerTree } from "../lib/websiteLayers";
+import type { LayerPreference } from "../lib/useLayerOrganization";
 
 const ROW_HEIGHT = 34;
 
@@ -123,6 +124,11 @@ export function WebsiteLayers({
   onMove,
   onToggleVisibility,
   onClose,
+  preferences = {},
+  locked = new Set(),
+  onOrganize,
+  onMoveInside,
+  onGroup,
 }: {
   fields: SiteFieldRow[];
   edits: Record<string, FieldEdit>;
@@ -134,9 +140,14 @@ export function WebsiteLayers({
   onMove?: (id: string, target: string, position: "before" | "after") => void;
   onToggleVisibility?: (id: string) => void;
   onClose?: () => void;
+  preferences?: Record<string, LayerPreference>;
+  locked?: ReadonlySet<string>;
+  onOrganize?: (id: string, patch: LayerPreference) => void;
+  onMoveInside?: (id: string, target: string) => void;
+  onGroup?: (id: string) => void;
 }) {
   const [dragging, setDragging] = useState<string | null>(null);
-  const [drop, setDrop] = useState<{ id: string; position: "before" | "after" } | null>(null);
+  const [drop, setDrop] = useState<{ id: string; position: "before" | "after" | "inside" } | null>(null);
   const [search, setSearch] = useState("");
   const [showSearch, setShowSearch] = useState(false);
   const [filter, setFilter] = useState<"all" | "changed" | "issues">("all");
@@ -162,7 +173,7 @@ export function WebsiteLayers({
         ? new Set(
             visualFields
               .filter((field) => {
-                const label = `${field.label} ${field.tag} ${field.preview} ${field.id}`.toLowerCase();
+                const label = `${preferences[field.id]?.name ?? ""} ${field.label} ${field.tag} ${field.preview} ${field.id}`.toLowerCase();
                 return (
                   (!query || label.includes(query)) &&
                   (filter === "all" ||
@@ -172,7 +183,7 @@ export function WebsiteLayers({
               .map((field) => field.id)
           )
         : undefined,
-    [visualFields, query, filter, edits, problems, filtering]
+    [visualFields, query, filter, edits, problems, filtering, preferences]
   );
   const rows = useMemo(() => visibleWebsiteLayers(tree.roots, collapsed, matches), [tree, collapsed, matches]);
   const selected = selectedId ? tree.nodes.get(selectedId) : undefined;
@@ -588,6 +599,13 @@ export function WebsiteLayers({
       )}
 
       {/* The tree */}
+      {selectedId && onOrganize && <div className="dx-pad dx-stack" style={{ paddingTop: 8, paddingBottom: 8 }}>
+        <label className="dx-f">Layer name<input aria-label="Selected layer name" maxLength={80} placeholder={selected?.field.label ?? "Layer"} value={preferences[selectedId]?.name ?? ""} onChange={e => onOrganize(selectedId, { name: e.target.value })} /></label>
+        <button type="button" className="dx-btn dx-soft" aria-pressed={preferences[selectedId]?.locked === true} onClick={() => onOrganize(selectedId, { locked: !preferences[selectedId]?.locked })}>{preferences[selectedId]?.locked ? "Unlock selected layer" : "Lock selected layer"}</button>
+        <p className="dx-hint">Names and locks are personal to this browser. A locked container also protects its children from accidental edits.</p>
+        {onGroup && movable(selected?.field) && !locked.has(selectedId) && <button type="button" className="dx-btn dx-soft" onClick={() => onGroup(selectedId)}>Wrap selected layer in a group</button>}
+        {onMoveInside && movable(selected?.field) && !locked.has(selectedId) && <label className="dx-f">Move into container<select aria-label="Move selected layer into container" value="" onChange={e => { if (e.target.value) onMoveInside(selectedId, e.target.value); }}><option value="">Choose a container</option>{visualFields.filter(field => field.id !== selectedId && ["div", "section", "article", "aside"].includes(field.tag) && !locked.has(field.id)).map(field => <option key={field.id} value={field.id}>{preferences[field.id]?.name || field.label}</option>)}</select></label>}
+      </div>}
       <div
         ref={containerRef}
         role="tree"
@@ -631,6 +649,11 @@ export function WebsiteLayers({
                   onDragOver={(event) => {
                     const source = dragging ? tree.nodes.get(dragging)?.field : undefined;
                     if (dragging === field.id) { event.preventDefault(); event.dataTransfer.dropEffect = "move"; setDrop(null); return; }
+                    const box = event.currentTarget.getBoundingClientRect();
+                    if (source && onMoveInside && !locked.has(source.id) && !locked.has(field.id) && ["div", "section", "article", "aside"].includes(field.tag)
+                      && event.clientY > box.top + box.height * .25 && event.clientY < box.bottom - box.height * .25) {
+                      event.preventDefault(); event.dataTransfer.dropEffect = "move"; setDrop({ id: field.id, position: "inside" }); return;
+                    }
                     if (
                       !onMove ||
                       !source?.structure?.group ||
@@ -652,7 +675,8 @@ export function WebsiteLayers({
                       drop?.id === field.id &&
                       event.dataTransfer.getData("application/x-dakyworld-field") === dragging
                     ) {
-                      onMove(dragging, field.id, drop.position);
+                      if (drop.position === "inside") onMoveInside?.(dragging, field.id);
+                      else onMove(dragging, field.id, drop.position);
                     }
                     setDragging(null);
                     setDrop(null);
@@ -669,7 +693,7 @@ export function WebsiteLayers({
                   aria-selected={isSelected}
                   aria-expanded={hasChildren ? expanded : undefined}
                   tabIndex={field.id === focusableId ? 0 : -1}
-                  title={`${info.title}${info.subtitle ? ` — ${info.subtitle}` : ""} (${field.tag})`}
+                  title={`${drop?.id === field.id && drop.position === "inside" ? "Move into " : ""}${info.title}${info.subtitle ? ` — ${info.subtitle}` : ""} (${field.tag})`}
                   onClick={() => onSelect(field.id)}
                   onKeyDown={(event) => {
                     const action = websiteLayerNavigation(rows, index, event.key, filtering);
@@ -715,7 +739,8 @@ export function WebsiteLayers({
 
                   {/* Element Title & Subtle Preview */}
                   <span className="min-w-0 flex-1 truncate">
-                    <span className="tracking-[0.01em]">{info.title}</span>
+                    <span className="tracking-[0.01em]">{preferences[field.id]?.name || info.title}</span>
+                    {locked.has(field.id) && <span className="ml-1 text-[10px]" aria-label="Layer locked">Locked</span>}
                     {info.subtitle && (
                       <span className="dx-lsub ml-1.5 text-[11px] font-normal">{info.subtitle}</span>
                     )}

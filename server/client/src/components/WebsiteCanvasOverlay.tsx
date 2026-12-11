@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { WebsiteSpacingGuides } from "./WebsiteSpacingGuides";
 import { applyTextFormat, clearTextFormatter, DEFAULT_HIGHLIGHT, editableInnerHtml, rememberTextFormatter, textFormatState, type TextFormatAction } from "../lib/websiteTextSelection";
 
 /**
@@ -51,6 +52,7 @@ export function WebsiteCanvasOverlay({
   onMoveUp,
   onMoveDown,
   onFormat,
+  onSpacingChange,
 }: {
   stage: RefObject<HTMLElement | null>;
   frame: RefObject<HTMLIFrameElement | null>;
@@ -78,11 +80,14 @@ export function WebsiteCanvasOverlay({
   onMoveUp?: () => void;
   onMoveDown?: () => void;
   onFormat: (html: string) => void;
+  onSpacingChange?: (property: string, value: string, commit: boolean) => void;
 }) {
   const [box, setBox] = useState<Box | null>(null);
   const [selection, setSelection] = useState<Box | null>(null);
   const range = useRef<Range | null>(null);
   const [tick, setTick] = useState(0);
+  const [guides, setGuides] = useState(false);
+  const [parentBox, setParentBox] = useState<Box | null>(null);
 
   const toStage = (rect: DOMRect): Box | null => {
     const frameEl = frame.current;
@@ -96,7 +101,10 @@ export function WebsiteCanvasOverlay({
   // Follow the element through scrolling, resizing and edits.
   useLayoutEffect(() => {
     if (!element) { setBox(null); return; }
-    const measure = () => setBox(element.isConnected ? toStage(element.getBoundingClientRect()) : null);
+    const measure = () => {
+      setBox(element.isConnected ? toStage(element.getBoundingClientRect()) : null);
+      setParentBox(element.parentElement ? toStage(element.parentElement.getBoundingClientRect()) : null);
+    };
     measure();
     const win = element.ownerDocument.defaultView;
     const observer = new ResizeObserver(measure);
@@ -175,9 +183,11 @@ export function WebsiteCanvasOverlay({
 
   return (
     <>
+      {guides && element && !typing && !readOnly && onSpacingChange && <WebsiteSpacingGuides element={element} box={box} parentBox={parentBox} zoom={zoom} onChange={onSpacingChange} />}
       <div className="dx-seltag" style={{ left: isSection ? box.x + 2 : box.x - 2, top: isSection ? box.y + 2 : box.y - 22 }}>{kindName(kind)} · {label}</div>
       {!typing && !readOnly && (
         <div className="dx-mini" role="toolbar" aria-label={`Quick actions for ${label}`} style={{ left: miniLeft, top: miniTop }} onMouseDown={(event) => event.preventDefault()}>
+          {onSpacingChange && <button type="button" className="dx-ib" aria-label="Layout guides and spacing handles" aria-pressed={guides} title="Parent bounds and padding handles; spacing snaps to 4px" onClick={() => setGuides(value => !value)}>{icon("M4 4h16v16H4zM8 4v16M4 8h16")}</button>}
           {isText && (
             <>
               <button type="button" className="dx-ib" onClick={onEdit}>Edit text</button>

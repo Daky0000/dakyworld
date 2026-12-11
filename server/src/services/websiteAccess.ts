@@ -185,6 +185,8 @@ export function websiteRequestAction(method: string, path: string): WebsiteActio
   // covered by the GET line above.
   if (/^\/pages\/[^/]+\/review-links(?:\/[^/]+\/(?:withdraw|comments\/[^/]+\/resolve))?\/?$/.test(path)) return "edit";
   if (/^\/pages\/[^/]+\/versions\/[^/]+\/cherry-pick\/?$/.test(path)) return "edit";
+  if (/^\/pages\/[^/]+\/checkpoints\/?$/.test(path)) return "edit";
+  if (/^\/sites\/[^/]+\/assets\/[^/]+\/metadata\/?$/.test(path)) return "edit";
   // Asking a publisher to publish is the editor's; answering it is the
   // reviewer's (websitePublishRequests.ts). Reading it is the GET line above.
   if (/^\/pages\/[^/]+\/publish-request\/?$/.test(path)) return "edit";

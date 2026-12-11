@@ -5,6 +5,7 @@ import { useWebsiteAccess } from "./WebsiteMembers";
 import { useConfirm } from "./ConfirmDialog";
 import type { FieldChangeSummary, RollbackDiff, SitePageVersionRow } from "../lib/types";
 import { Badge, Button, EmptyState, RelativeTime } from "./ui";
+import { WebsiteCheckpoints } from "./WebsiteCheckpoints";
 
 /**
  * Everything that has been published from this page, and two ways back.
@@ -178,6 +179,7 @@ export function WebsiteVersions({ pageId, siteId, draftRevision, onClose, onRest
     return (
       <div className="dx-stack">
         {restoreDialog}
+        <WebsiteCheckpoints pageId={pageId} revision={draftRevision} canEdit={access.data?.capabilities.edit === true} onChanged={onRestored} />
         {failure && <p role="alert" className="dx-note warn" style={{ margin: 0 }}>{failure}</p>}
         {note && <p className="dx-hint">{note}</p>}
         <div className="dx-row sel">

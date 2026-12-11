@@ -1,81 +1,22 @@
-export type EditorPresence = {
-  userId: string;
-  name: string;
-  email?: string;
-  color: string;
-  lastSeenAt: number;
-};
-
-const PRESENCE_TTL_MS = 45_000;
-
-// Deterministic pleasing palette for user avatars
-const PALETTE = [
-  "#2563eb", // blue
-  "#059669", // emerald
-  "#d97706", // amber
-  "#7c3aed", // violet
-  "#db2777", // pink
-  "#0891b2", // cyan
-  "#ea580c", // orange
-  "#4f46e5", // indigo
-];
-
-function pickColor(id: string): string {
+﻿import { prisma } from "../lib/prisma.js";
+const PALETTE = ["#2563eb", "#059669", "#d97706", "#7c3aed", "#db2777", "#0891b2", "#ea580c", "#4f46e5"];
+function pickColor(id: string) {
   let hash = 0;
-  for (let i = 0; i < id.length; i++) hash = (hash << 5) - hash + id.charCodeAt(i);
+  for (const character of id) hash = (hash << 5) - hash + character.charCodeAt(0);
   return PALETTE[Math.abs(hash) % PALETTE.length];
 }
-
-// Map<pageId, Map<userId, EditorPresence>>
-const pagePresence = new Map<string, Map<string, EditorPresence>>();
-
-function prune(pageId: string): Map<string, EditorPresence> {
-  const map = pagePresence.get(pageId);
-  if (!map) return new Map();
-  const now = Date.now();
-  for (const [userId, entry] of map.entries()) {
-    if (now - entry.lastSeenAt > PRESENCE_TTL_MS) {
-      map.delete(userId);
-    }
-  }
-  if (map.size === 0) {
-    pagePresence.delete(pageId);
-  }
-  return map;
-}
-
-export function recordPresence(
-  pageId: string,
-  user: { id: string; name?: string | null; email?: string | null },
-): EditorPresence[] {
-  let map = pagePresence.get(pageId);
-  if (!map) {
-    map = new Map();
-    pagePresence.set(pageId, map);
-  }
-  const now = Date.now();
+/** Presence is shared by API replicas. Revision checks remain the write boundary. */
+export async function recordPresence(pageId: string, user: { id: string; name?: string | null; email?: string | null }, sessionId = "legacy", fieldId: string | null = null) {
   const name = user.name?.trim() || user.email?.split("@")[0] || "Editor";
-  map.set(user.id, {
-    userId: user.id,
-    name,
-    email: user.email ?? undefined,
-    color: pickColor(user.id),
-    lastSeenAt: now,
-  });
-
-  const active = prune(pageId);
-  return Array.from(active.values()).filter((item) => item.userId !== user.id);
+  await prisma.siteEditorPresence.upsert({ where: { pageId_userId_sessionId: { pageId, userId: user.id, sessionId } },
+    create: { pageId, userId: user.id, sessionId, name, fieldId }, update: { name, fieldId, updatedAt: new Date() } });
+  const cutoff = new Date(Date.now() - 45_000);
+  await prisma.siteEditorPresence.deleteMany({ where: { updatedAt: { lt: cutoff } } });
+  const entries = await prisma.siteEditorPresence.findMany({ where: { pageId, userId: { not: user.id }, updatedAt: { gte: cutoff } }, orderBy: { updatedAt: "desc" }, take: 50 });
+  const unique = new Map<string, typeof entries[number]>();
+  for (const entry of entries) if (!unique.has(entry.userId)) unique.set(entry.userId, entry);
+  return [...unique.values()].map(entry => ({ userId: entry.userId, name: entry.name, fieldId: entry.fieldId, color: pickColor(entry.userId), lastSeenAt: entry.updatedAt.getTime() }));
 }
-
-export function removePresence(pageId: string, userId: string): void {
-  const map = pagePresence.get(pageId);
-  if (map) {
-    map.delete(userId);
-    if (map.size === 0) pagePresence.delete(pageId);
-  }
-}
-
-export function getPresence(pageId: string, excludeUserId?: string): EditorPresence[] {
-  const active = prune(pageId);
-  return Array.from(active.values()).filter((item) => !excludeUserId || item.userId !== excludeUserId);
+export async function removePresence(pageId: string, userId: string, sessionId = "legacy") {
+  await prisma.siteEditorPresence.deleteMany({ where: { pageId, userId, sessionId } });
 }

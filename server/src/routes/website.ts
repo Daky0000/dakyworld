@@ -49,6 +49,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma.js";
 import { assertWebsiteConnectionChange, assertWebsiteClientChange, getWebsiteCapabilities, assertWebsiteSiteAccess, registerWebsiteMembership, websiteAccessGate, websiteCapabilities, websitePrincipal, websiteRequestAction, websiteSiteFilter } from "../services/websiteAccess.js";
 import { recordPresence, removePresence } from "../services/websitePresence.js";
+import { checkpointDraft, registerWebsiteCheckpoints } from "../services/websiteCheckpoints.js";
 // The engine comes through its one door — see services/website/index.ts for why.
 // `site.js` is the other half and stays separate on purpose: it is the part that
 // talks to GitHub and the network, and nothing in the core does.
@@ -136,6 +137,7 @@ registerWebsiteVisitRoutes(websiteRouter);
 registerWebsiteMembership(websiteRouter);
 registerWebsiteWorkQueue(websiteRouter);
 registerWebsiteManagement(websiteRouter, { loadSite, loadPage });
+registerWebsiteCheckpoints(websiteRouter);
 registerWebsiteAssistant(websiteRouter, { loadPage });
 registerWebsiteBuilderAgent(websiteRouter, { loadSite, loadPage });
 registerWebsiteSource(websiteRouter, { loadSite });
@@ -616,7 +618,8 @@ websiteRouter.post("/pages/:pageId/presence", async (req, res, next) => {
   try {
     const { page } = await loadPage(req, req.params.pageId);
     const user = req.dbUser ? { id: req.dbUser.id, name: req.dbUser.name, email: req.dbUser.email } : { id: `anon-${req.ip || "user"}`, name: "Visitor" };
-    const editors = recordPresence(page.id, user);
+    const body = z.object({ sessionId: z.string().min(1).max(64).optional(), fieldId: z.string().max(200).nullable().optional() }).parse(req.body ?? {});
+    const editors = await recordPresence(page.id, user, body.sessionId, body.fieldId);
     res.json({ editors });
   } catch (err) {
     next(err);
@@ -626,7 +629,9 @@ websiteRouter.post("/pages/:pageId/presence", async (req, res, next) => {
 websiteRouter.delete("/pages/:pageId/presence", async (req, res, next) => {
   try {
     const userId = req.dbUser?.id || `anon-${req.ip || "user"}`;
-    removePresence(req.params.pageId, userId);
+    await loadPage(req, req.params.pageId);
+    const sessionId = z.string().min(1).max(64).optional().parse(req.query.sessionId);
+    await removePresence(req.params.pageId, userId, sessionId);
     res.json({ ok: true });
   } catch (err) {
     next(err);
@@ -721,14 +726,19 @@ websiteRouter.put("/pages/:pageId/draft", async (req, res, next) => {
     // `writePageEdit` keeps that condition and adds the plan's: an edit is spent
     // only by the first save of this page today, decided by the same write.
     const target = { id: page.id, draftRevision: body.ifRevision };
-    const written = await prisma.$transaction((tx) => writePageEdit(tx, allowance, target, {
-      // A nullable Json column clears with `Prisma.DbNull`; a plain `null`
-      // would be the JSON value `null`, which is not the same as no draft.
-      draft: empty ? Prisma.DbNull : (values as unknown as Prisma.InputJsonValue),
-      draftSavedAt: empty ? null : new Date(),
-      draftSavedById: empty ? null : req.dbUser?.id ?? null,
-      draftRevision: { increment: 1 },
-    }), DRAFT_WRITE);
+    const written = await prisma.$transaction(async (tx) => {
+      const result = await writePageEdit(tx, allowance, target, {
+        // A nullable Json column clears with `Prisma.DbNull`; a plain `null`
+        // would be the JSON value `null`, which is not the same as no draft.
+        draft: empty ? Prisma.DbNull : (values as unknown as Prisma.InputJsonValue),
+        draftSavedAt: empty ? null : new Date(),
+        draftSavedById: empty ? null : req.dbUser?.id ?? null,
+        draftRevision: { increment: 1 },
+      });
+      if (result.count && !empty) await checkpointDraft(tx, { pageId: page.id, revision: body.ifRevision + 1, values,
+        sourceHash: sourceHash(source.html), actorName: req.dbUser?.name ?? "Editor", automatic: true });
+      return result;
+    }, DRAFT_WRITE);
 
     if (written.count === 0) {
       // Somebody else saved between this editor loading the page and pressing
@@ -815,7 +825,7 @@ websiteRouter.post("/pages/:pageId/structure", async (req, res, next) => {
   try {
     const body = z.object({
       ifRevision: z.number().int().nonnegative(),
-      kind: z.enum(["remove", "duplicate", "before", "after", "undo", "redo", "settings"]),
+      kind: z.enum(["remove", "duplicate", "before", "after", "inside", "group", "undo", "redo", "settings"]),
       fieldId: z.string().min(1).max(200).optional(),
       targetId: z.string().min(1).max(200).optional(),
       force: z.boolean().optional(),
@@ -833,12 +843,18 @@ websiteRouter.post("/pages/:pageId/structure", async (req, res, next) => {
     if (body.ifRevision !== page.draftRevision) throw new WebsiteError(409, "The draft changed in another session. Reload the page before changing its layout.");
     const source = await pageSource(site, page, { fresh: true });
     const values = draftValues(page);
+    if (body.kind === "inside" || body.kind === "group") {
+      const shared = await sharedOnPage(page, editingSource(source.html, values));
+      if ([body.fieldId, body.targetId].some(id => id && shared.scope[id]?.state === "LINKED")) throw new WebsiteError(409, "Detach the shared element before regrouping it or moving content into it.");
+    }
     const problems = validateFieldChange(discoverFields(editingSource(source.html, values)).fields, values);
     if (problems.length) throw Object.assign(new WebsiteError(422, "Resolve the draft's validation problems before changing its layout."), { problems });
     const result = changeStructure(source.html, values, body.kind === "undo" || body.kind === "redo" ? { kind: body.kind } : body.kind === "settings" ? { kind: "settings", fieldId: body.fieldId!, settings: body.settings! } : { kind: body.kind, fieldId: body.fieldId!, targetId: body.targetId, force: body.force });
     await prisma.$transaction(async tx => {
       const changed = await writePageEdit(tx, allowance, { id: page.id, draftRevision: body.ifRevision }, { draft: result.values as unknown as Prisma.InputJsonValue, draftRevision: { increment: 1 }, draftSavedAt: new Date(), draftSavedById: req.dbUser?.id ?? null });
       if (!changed.count) throw new WebsiteError(409, "Another editor saved first. Nothing was changed. Reload the page and try again.");
+      await checkpointDraft(tx, { pageId: page.id, revision: body.ifRevision + 1, values: result.values,
+        sourceHash: sourceHash(source.html), actorName: req.dbUser?.name ?? "Editor", automatic: true });
       await tx.siteAuditEvent.create({ data: { siteId: site.id, kind: "LAYOUT_EDIT", summary: `${body.kind} · ${page.title}`, actorName: req.dbUser?.name ?? "Website editor", actorId: req.dbUser?.id, detail: { pageId: page.id, fieldId: body.fieldId, targetId: body.targetId, ...(body.settings ? { settings: body.settings } : {}), revision: body.ifRevision + 1 } } });
     }, DRAFT_WRITE);
     const renderedStructureHtml = applyValues(editingSource(source.html, result.values), fieldValues(result.values)).html;

@@ -1,4 +1,9 @@
 import { DeferredPanel } from "../components/DeferredPanel";
+import { draftRecovery } from "../lib/websiteDraftRecovery";
+import { scanWebsiteQuality, type QualityReport } from "../lib/websiteQuality";
+import { WebsiteQualityPanel, WebsiteAssistant, WebsiteVersions } from "../components/WebsiteOptionalPanels";
+import { useLayerOrganization } from "../lib/useLayerOrganization";
+import { EditorNavigationBlocker } from "../components/EditorNavigationBlocker";
 import { EditorTips } from "../components/EditorTips";
 import { applyTextFormat, editableInnerHtml, formatActiveText, type TextToggle } from "../lib/websiteTextSelection";
 import { WebsiteCanvasOverlay } from "../components/WebsiteCanvasOverlay";
@@ -42,10 +47,8 @@ import { ColorCodeInput, parseStyle, writeStyle } from "../components/InspectorC
 import { extractColorsFromMarkup } from "../lib/pageColors";
 import { INSPECTED_PROPERTIES, toHex, type ElementFacts } from "../lib/elementInspector";
 import { WebsiteLayers, WebsiteBreadcrumbs } from "../components/WebsiteLayers";
-import { WebsiteVersions } from "../components/WebsiteVersions";
 import { WebsiteNotesPanel } from "../components/WebsiteDrawerPanels";
 
-import { WebsiteAssistant } from "../components/WebsiteAssistant";
 import { WebsiteAgentChat } from "../components/WebsiteAgentChat";
 import { WebsitePageSeoInspector } from "../components/WebsitePageSeoInspector";
 import { WebsitePlanChip, notifyTierStatusChanged, useWebsiteTierStatus } from "../components/WebsiteTierStatusBanner";
@@ -167,7 +170,7 @@ const MODES: { key: Mode; label: string }[] = [
 ];
 
 /** The drawers the tool rail opens. One at a time: the page is what matters. */
-type EditorPanel = "layers" | "theme" | "media" | "seo" | "grow" | "notes" | "history" | "help";
+type EditorPanel = "layers" | "theme" | "media" | "seo" | "grow" | "checks" | "notes" | "history" | "help";
 
 const RAIL: { key: Exclude<EditorPanel, "help" | "notes" | "history">; label: string; title: string; icon: typeof IconLayers }[] = [
   { key: "layers", label: "Layers", title: "Everything on this page, in order", icon: IconLayers },
@@ -175,9 +178,11 @@ const RAIL: { key: Exclude<EditorPanel, "help" | "notes" | "history">; label: st
   { key: "media", label: "Media", title: "Pictures and files", icon: IconImage },
   { key: "seo", label: "SEO", title: "How this page shows up in Google and when shared", icon: IconTarget },
   { key: "grow", label: "Grow", title: "Speed, uptime and ways for visitors to reach you", icon: IconRocket },
+  { key: "checks", label: "Checks", title: "Accessibility, layout, links and images", icon: IconCheck },
 ];
 
 const RAIL_TITLES: Record<EditorPanel, { title: string; sub: string }> = {
+  checks: { title: "Page checks", sub: "Find and fix issues before publishing" },
   notes: { title: "Notes", sub: "Revision notes for this page" },
   history: { title: "History", sub: "Restore any earlier version" },
   layers: { title: "Layers", sub: "Everything on this page, in order. Click one to select it." },
@@ -470,18 +475,21 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
   showSitePopupsRef.current = showSitePopups;
   const [sitePopups, setSitePopups] = useState<{ hidden: number; hiding: boolean } | null>(null);
   const [assetModalOpen, setAssetModalOpen] = useState(false);
-  type PeerEditor = { userId: string; name: string; email?: string; color: string };
+  type PeerEditor = { userId: string; name: string; color: string; fieldId?: string | null };
   const [peers, setPeers] = useState<PeerEditor[]>([]);
+  const [presenceSession] = useState(() => crypto.randomUUID());
+  const presenceSelection = useRef(pickedId);
+  presenceSelection.current = pickedId;
 
   useEffect(() => {
     if (!pageId) return;
     let mounted = true;
     const ping = async () => {
       try {
-        const res = await api.post<{ editors: PeerEditor[] }>(`/website/pages/${pageId}/presence`, {});
+        const res = await api.post<{ editors: PeerEditor[] }>(`/website/pages/${pageId}/presence`, { sessionId: presenceSession, fieldId: presenceSelection.current });
         if (mounted) setPeers(res.editors ?? []);
       } catch {
-        /* Presence is non-blocking */
+        if (mounted) setPeers([]);
       }
     };
     void ping();
@@ -489,9 +497,9 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
     return () => {
       mounted = false;
       window.clearInterval(interval);
-      void api.delete(`/website/pages/${pageId}/presence`).catch(() => {});
+      void api.delete(`/website/pages/${pageId}/presence?sessionId=${encodeURIComponent(presenceSession)}`).catch(() => {});
     };
-  }, [pageId]);
+  }, [pageId, presenceSession]);
 
   /**
    * What the page is really doing with the selected element, at this width.
@@ -656,6 +664,10 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
     onError: (err) => setFailure(err instanceof ApiError ? err.message : "Your answer could not be saved."),
   });
   const canEdit = access.data?.capabilities.edit === true;
+  const organizationFields = useMemo(() => (page.data?.sections ?? []).flatMap(section => section.fields), [page.data?.sections]);
+  const organization = useLayerOrganization(`website-layers:${user?.id}:${pageId}`, organizationFields);
+  const lockedLayers = useRef(organization.locked);
+  lockedLayers.current = organization.locked;
   /**
    * Where "Live Demo" goes, decided by the server. Not site.publicUrl: an
    * imported page keeps the business's own address there, so the button
@@ -695,17 +707,24 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
     list: [{ kind: "content", values: {} }],
     index: 0,
   });
+  const historyCacheKey = `${localDraftKey}:undo`;
+  const historyRecovered = useRef(false);
   const [historyState, setHistoryState] = useState({ canUndo: false, canRedo: false });
   const restoring = useRef(false);
   const commitTimer = useRef<number | null>(null);
 
   const syncHistoryButtons = useCallback(() => {
     const { list, index } = history.current;
+    try {
+      const cached = JSON.stringify({ revision: revision.current, documentHash: documentHash.current, list, index });
+      if (cached.length <= 2_000_000) sessionStorage.setItem(historyCacheKey, cached);
+      else sessionStorage.removeItem(historyCacheKey);
+    } catch { /* Undo remains available in memory if recovery storage is full. */ }
     setHistoryState({
       canUndo: index > 0 || Boolean(page.data?.structure?.canUndo),
       canRedo: index < list.length - 1 || Boolean(page.data?.structure?.canRedo),
     });
-  }, [page.data?.structure]);
+  }, [page.data?.structure, historyCacheKey]);
 
   const commitHistory = useCallback((values: Record<string, FieldEdit>) => {
     if (restoring.current) return;
@@ -762,6 +781,7 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
     if (!reachable) return;
     target.contentWindow.postMessage({ source: "dakyworld-editor", ...message }, window.location.origin);
   }, []);
+  useEffect(() => { tell({ type: "locks", ids: [...organization.locked] }); }, [organization.locked, tell]);
 
   /**
    * Write into the page directly.
@@ -1000,6 +1020,7 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
 
   const change = useCallback(
     (fieldId: string, next: FieldEdit, options?: { fromFrame?: boolean; commit?: boolean }) => {
+      if (lockedLayers.current.has(fieldId)) return;
       if (!canEdit || reviewOpen || showVersions || publishPending.current || structurePending.current) return;
       const imageField = page.data?.sections.some(section => section.fields.some(field => field.id === fieldId && field.kind === "image"));
       next = {
@@ -1114,6 +1135,7 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
         awaiting.current = 0;
         setLiveBlind(false);
       } else if (data.type === "ready") {
+        tell({ type: "locks", ids: [...lockedLayers.current] });
         // A reloaded frame carries the saved draft but no selection, and the
         // outline is how somebody knows which thing the panel is talking about.
         awaiting.current = 0;
@@ -1201,7 +1223,7 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
     if (!recovered.current) {
       recovered.current = true;
       try {
-        const local = JSON.parse(sessionStorage.getItem(localDraftKey) ?? "null");
+        const local = JSON.parse(draftRecovery.getItem(localDraftKey) ?? "null");
         if (local && Number.isInteger(local.revision) && local.values && typeof local.values === "object" && !Array.isArray(local.values)) {
           setEdits(local.values);
           revision.current = local.revision;
@@ -1216,17 +1238,27 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
             index: 1,
           };
           syncHistoryButtons();
-          setFailure("Recovered unsaved changes from this tab. They will be saved when your editing access is confirmed.");
+          setFailure("Recovered unsaved changes from this browser. They will be saved when your editing access is confirmed.");
           return;
         }
       } catch { /* Storage may be disabled or full. Server drafts still work. */ }
     }
+    const sameRevision = historyRecovered.current && revision.current === page.data.draft.revision
+      && documentHash.current === (page.data.draft.documentHash ?? null);
     setEdits(page.data.draft.values);
     revision.current = page.data.draft.revision;
     documentHash.current = page.data.draft.documentHash ?? null;
     setLoadToken((token) => token + 1);
     dirty.current = false;
-    history.current = { list: [{ kind: "content", values: page.data.draft.values }], index: 0 };
+    if (!sameRevision) history.current = { list: [{ kind: "content", values: page.data.draft.values }], index: 0 };
+    if (!historyRecovered.current) {
+      historyRecovered.current = true;
+      try {
+        const cached = JSON.parse(sessionStorage.getItem(historyCacheKey) ?? "null");
+        if (cached?.revision === revision.current && cached.documentHash === documentHash.current && Array.isArray(cached.list)
+          && cached.list.length > 0 && cached.list.length <= 60 && Number.isInteger(cached.index) && cached.index >= 0 && cached.index < cached.list.length) history.current = { list: cached.list, index: cached.index };
+      } catch { /* Invalid optional history never replaces the server draft. */ }
+    }
     syncHistoryButtons();
     setSectionId((current) => current ?? page.data.sections[0]?.id ?? null);
   }, [page.data]);
@@ -1266,10 +1298,11 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
       dirty.current = Boolean(result.unknown?.length) || JSON.stringify(latestEdits.current) !== JSON.stringify(submitted);
       failedSave.current = result.unknown?.length ? JSON.stringify(submitted) : null;
       revision.current = result.revision;
+      syncHistoryButtons();
       // A shared element this save touched has moved on, and the next save has
       // to quote the number it moved to rather than the one this screen loaded.
       if (result.sharedRevisions) sharedRevisions.current = { ...sharedRevisions.current, ...result.sharedRevisions };
-      try { if (!dirty.current) sessionStorage.removeItem(localDraftKey); } catch { /* Optional recovery storage. */ }
+      try { if (!dirty.current) draftRecovery.removeItem(localDraftKey); } catch { /* Optional recovery storage. */ }
       // A field the server does not know is a draft written against a page that
       // has since moved. Silence here reads as "saved" and it is not.
       if (result.unknown?.length) {
@@ -1316,6 +1349,7 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
    */
   const persistAgentEdits = useCallback(
     async (values: Record<string, FieldEdit>) => {
+      if (Object.keys(values).some(id => lockedLayers.current.has(id))) throw new Error("Unlock the affected layers before applying an agent change.");
       if (!canEdit || reviewOpen || showVersions || publishPending.current || structurePending.current) {
         throw new Error("The editor is busy publishing, reviewing or changing the layout. Try again in a moment.");
       }
@@ -1406,7 +1440,7 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
 
   useEffect(() => {
     if (!dirty.current) return;
-    try { sessionStorage.setItem(localDraftKey, JSON.stringify({ revision: revision.current, documentHash: documentHash.current, values: edits })); } catch { /* Server saving remains authoritative. */ }
+    try { draftRecovery.setItem(localDraftKey, JSON.stringify({ revision: revision.current, documentHash: documentHash.current, values: edits })); } catch { /* Server saving remains authoritative. */ }
   }, [edits, localDraftKey]);
 
   useEffect(() => {
@@ -1547,7 +1581,7 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
     onSuccess: () => {
       setEdits({});
       dirty.current = false;
-      try { sessionStorage.removeItem(localDraftKey); } catch { /* Optional recovery storage. */ }
+      try { draftRecovery.removeItem(localDraftKey); } catch { /* Optional recovery storage. */ }
       history.current = { list: [{ kind: "content", values: {} }], index: 0 };
       syncHistoryButtons();
       setPreviewToken((token) => token + 1);
@@ -1577,7 +1611,7 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
       setConfirmOpen(false);
       setEdits({});
       dirty.current = false;
-      try { sessionStorage.removeItem(localDraftKey); } catch { /* Optional recovery storage. */ }
+      try { draftRecovery.removeItem(localDraftKey); } catch { /* Optional recovery storage. */ }
       if (result.draftRetained) setFailure("Published. A newer saved draft was preserved and is being reloaded.");
       history.current = { list: [{ kind: "content", values: {} }], index: 0 };
       syncHistoryButtons();
@@ -1634,7 +1668,8 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
    * the server's own sentence says what would go with it.
    */
   const [confirmDelete, setConfirmDelete] = useState<{ id: string; label: string; warning?: string } | null>(null);
-  async function runStructure(kind: "remove" | "duplicate" | "before" | "after" | "undo" | "redo" | "settings", fieldId?: string, targetId?: string, force = false, settings?: ElementSettingsChange) {
+  async function runStructure(kind: "remove" | "duplicate" | "before" | "after" | "inside" | "group" | "undo" | "redo" | "settings", fieldId?: string, targetId?: string, force = false, settings?: ElementSettingsChange) {
+    if ((fieldId && lockedLayers.current.has(fieldId)) || (targetId && lockedLayers.current.has(targetId))) return;
     if (kind === "remove" && fieldId && !force) {
       const field = allFields.find(entry => entry.id === fieldId);
       if (field && !field.structure?.remove && field.structure?.forceRemove) { setConfirmDelete({ id: fieldId, label: field.label, warning: field.structure.removeWarning }); return; }
@@ -1647,7 +1682,7 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
       if (dirty.current) throw new Error("Some edits have not saved. Resolve them before changing the layout.");
       const result = await api.post<{ revision: number; selectedId: string | null }>(`/website/pages/${pageId}/structure`, { kind, fieldId, targetId, ifRevision: revision.current, ...(force ? { force: true } : {}), ...(settings ? { settings } : {}) });
       dirty.current = false;
-      try { sessionStorage.removeItem(localDraftKey); } catch { /* Server checkpoint is saved. */ }
+      try { draftRecovery.removeItem(localDraftKey); } catch { /* Server checkpoint is saved. */ }
       const refreshed = await qc.fetchQuery({ queryKey: ["website", "page", pageId], queryFn: ({ signal }) => api.get<SitePageDetail>(`/website/pages/${pageId}`, signal), staleTime: 0 });
       revision.current = refreshed.draft.revision; documentHash.current = refreshed.draft.documentHash ?? null;
       latestEdits.current = refreshed.draft.values; setEdits(refreshed.draft.values);
@@ -1662,7 +1697,8 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
       notifyTierStatusChanged();
       setPublished(null); setPickedId(result.selectedId); setLoadToken(token => token + 1); setPreviewToken(token => token + 1);
       void qc.invalidateQueries({ queryKey: ["website", "sites"] });
-    } catch (error) { setFailure(error instanceof Error ? error.message : "The layout action could not be completed."); }
+      return true;
+    } catch (error) { setFailure(error instanceof Error ? error.message : "The layout action could not be completed."); return false; }
     finally { structurePending.current = false; setStructureBusy(false); }
   }
   /**
@@ -1751,7 +1787,7 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
         try { await save.mutateAsync(latestEdits.current); } catch { /* The decision below keeps the failed draft visible. */ }
       }
       if (dirty.current) {
-        const confirmed = await askConfirm({ title: "Leave with unsaved changes?", body: "Your latest changes could not be saved. Keep editing to retry. If you leave, recovery is available only in this browser tab.", confirmLabel: "Leave without saving", cancelLabel: "Keep editing", tone: "danger" });
+        const confirmed = await askConfirm({ title: "Leave with unsaved changes?", body: "Your latest changes could not be saved. Keep editing to retry. A recovery copy stays in this browser for up to 30 days when storage is available.", confirmLabel: "Leave without saving", cancelLabel: "Keep editing", tone: "danger" });
         if (!confirmed) return;
       }
       leave();
@@ -1897,7 +1933,17 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
    * editor a blank screen. The fields they read are derived from optional
    * data here for the same reason.
    */
-  const allFields = (page.data?.sections ?? []).flatMap((candidate) => candidate.fields);
+  const allFields = useMemo(() => (page.data?.sections ?? []).flatMap((candidate) => candidate.fields), [page.data?.sections]);
+  const [qualityReport, setQualityReport] = useState<QualityReport | null>(null);
+  const [qualityError, setQualityError] = useState("");
+  const runQualityChecks = useCallback(() => {
+    try {
+      const doc = frame.current?.contentDocument;
+      if (!doc?.body) throw new Error("Open the visual preview and wait for it to load, then run checks again.");
+      setQualityReport(scanWebsiteQuality(doc));
+      setQualityError("");
+    } catch (error) { setQualityError(error instanceof Error ? error.message : "Preview is not available for inspection."); }
+  }, []);
 
   const [pageColorTokens, setPageColorTokens] = useState<Array<{ key: string; label: string; value: string; isVar: boolean }>>([]);
   const pagePalette = useMemo(() => {
@@ -2351,7 +2397,7 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
   const picked = pickedId ? (allFields.find((field) => field.id === pickedId) ?? null) : null;
   const changedCount = Object.values(edits).filter((edit) => Object.keys(edit).length > 0).length + (page.data.structure?.changed ? 1 : 0);
   const canPublish = access.data?.capabilities.publish === true;
-  const readOnly = !canEdit || publish.isPending || reviewOpen || confirmOpen || showVersions || structureBusy;
+  const readOnly = !canEdit || publish.isPending || reviewOpen || confirmOpen || showVersions || structureBusy || Boolean(pickedId && organization.locked.has(pickedId));
   // The menu shows "Del" beside Delete, so the key does what the item does,
   // through the same door: the one question for a block holding a form or
   // scripts, and refused wherever the item is greyed out. Only on the canvas,
@@ -2639,6 +2685,13 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
           onMoveUp={!readOnly && picked.structure?.previousId ? () => void runStructure("before", picked.id, picked.structure?.previousId) : undefined}
           onMoveDown={!readOnly && picked.structure?.nextId ? () => void runStructure("after", picked.id, picked.structure?.nextId) : undefined}
           onFormat={(html) => { change(picked.id, { ...edits[picked.id], value: html }, { fromFrame: true, commit: true }); setFrameEdit((token) => token + 1); }}
+          onSpacingChange={(property, value, commit) => {
+            const current = latestEdits.current[picked.id] ?? {};
+            const style = device === "desktop" ? current.style ?? picked.style ?? "" : current.responsive?.[device] ?? picked.responsive?.[device] ?? "";
+            const next = writeStyle({ ...parseStyle(style), [property]: value });
+            if (device === "desktop") change(picked.id, { ...current, style: next }, { commit });
+            else change(picked.id, { ...current, responsive: { ...(current.responsive ?? picked.responsive ?? {}), [device]: safeResponsiveStyle(next) } }, { commit });
+          }}
         />
       )}
     </div>
@@ -3050,6 +3103,8 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
 
   const themePanel = (
     <div className="dx-stack">
+      {access.data?.capabilities.manage && <Link className="dx-btn dx-soft" to={`/website/settings?site=${encodeURIComponent(site.id)}`}>Review global fonts, buttons and spacing styles</Link>}
+      <p className="dx-hint">Page controls below change this page. Reusable brand styles in website settings can be reviewed and applied across pages as drafts.</p>
                   <div className="rounded-xl border border-line bg-surface-2/60 p-3.5 text-left">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[11px] font-bold uppercase tracking-[.06em] text-ink">
@@ -3163,6 +3218,7 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
 
   return (
     <div className={`website-editor dx-editor editor-${editorTheme} flex h-full min-h-0 flex-col`}>
+      <EditorNavigationBlocker when={() => !navigationPending.current && Boolean(dirty.current || saving.current)} navigateSafely={navigateSafely} />
       <EditorTips frame={frame} />
       {confirmDialog}
       {confirmOpen && (
@@ -3179,13 +3235,15 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
           onConfirm={publishConfirmed}
           onCancel={() => setConfirmOpen(false)}
           onFullReview={() => { setConfirmOpen(false); setReviewOpen(true); }}
+          onQualityChecks={() => { setConfirmOpen(false); setPanel("checks"); runQualityChecks(); }}
         />
       )}
       {reviewOpen && <PublishReview pageId={pageId} siteId={site.id} hasRepository={Boolean(site.repo)} wordpress={Boolean(site.wordpress)} pending={publish.isPending} onClose={() => setReviewOpen(false)} onConfirm={review => publish.mutate(review)} />}
       {showAI && canEdit && <WebsiteAssistant pageId={pageId} selectedFieldId={pickedId} fieldLabel={picked?.label} values={edits} onClose={() => setShowAI(false)} onApply={async (values, structuralActions) => {
+        if ([...Object.keys(values), ...(structuralActions ?? []).map(action => action.fieldId)].some(id => lockedLayers.current.has(id))) throw new Error("Unlock the affected layers before applying this suggestion.");
         if (structuralActions && structuralActions.length > 0) {
           for (const action of structuralActions) {
-            await runStructure(action.kind, action.fieldId);
+            if (!await runStructure(action.kind, action.fieldId)) throw new Error("A layout change could not be applied. Review the current draft before trying again.");
           }
         }
         const merged = { ...latestEdits.current };
@@ -3207,7 +3265,7 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
             // it the refetch is ignored and the restore appears to have done
             // nothing at all.
             dirty.current = false;
-            try { sessionStorage.removeItem(localDraftKey); } catch { /* Optional recovery storage. */ }
+            try { draftRecovery.removeItem(localDraftKey); } catch { /* Optional recovery storage. */ }
             setPublished(null);
             void qc.invalidateQueries({ queryKey: ["website", "page", pageId] });
             setPreviewToken((token) => token + 1);
@@ -3845,13 +3903,16 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
             </div>
             <div className={`dx-dbody${panel === "layers" ? " is-flush" : ""}`}>
               {panel === "layers" && (
-                <WebsiteLayers
+                <>{peers.length > 0 && <p className="dx-hint dx-pad">{`${peers.map(peer => peer.name).join(", ")} also viewing. ${peers.some(peer => peer.fieldId === pickedId) ? "Someone selected this element too. Saves check revisions to prevent overwrites." : "Revision checks protect simultaneous saves."}`}</p>}<WebsiteLayers
+                  preferences={organization.preferences}
+                  locked={organization.locked}
+                  onOrganize={organization.update}
                   fields={allFields}
                   edits={edits}
                   problems={problems}
                   shared={page.data.shared?.scope}
                   selectedId={pickedId}
-                  onSelect={(id) => { if (mode !== "visual") setMode("visual"); pick(id); }}
+                  onSelect={(id) => { if (mode !== "visual") setMode("visual"); pick(id); if (window.innerWidth <= 1080) setPanel(null); }}
                   onClose={() => setPanel(null)}
                   onToggleVisibility={
                     readOnly
@@ -3866,7 +3927,9 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
                         }
                   }
                   onMove={readOnly || save.isPending ? undefined : (id, target, position) => void runStructure(position, id, target)}
-                />
+                  onMoveInside={readOnly || save.isPending ? undefined : (id, target) => void runStructure("inside", id, target)}
+                  onGroup={readOnly || save.isPending ? undefined : id => void runStructure("group", id)}
+                /></>
               )}
               {panel === "theme" && (tierStatus?.features && !tierStatus.features.themeSettings ? lockedNotice("Site colours and page surface", tierStatus) : themePanel)}
               {panel === "media" && (
@@ -3913,13 +3976,14 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
                   onClose={() => setPanel(null)}
                   onRestored={() => {
                     dirty.current = false;
-                    try { sessionStorage.removeItem(localDraftKey); } catch { /* Optional recovery storage. */ }
+                    try { draftRecovery.removeItem(localDraftKey); } catch { /* Optional recovery storage. */ }
                     setPublished(null);
                     void qc.invalidateQueries({ queryKey: ["website", "page", pageId] });
                     setPreviewToken((token) => token + 1);
                   }}
                 />
               )}
+              {panel === "checks" && <WebsiteQualityPanel report={qualityReport} error={qualityError} run={runQualityChecks} locate={id => { pick(id); if (window.innerWidth <= 1080) setPanel(null); }} />}
               {panel === "help" && (
                 <div className="dx-stack">
                   {(["editor", "publishing", "pictures"] as const).map((id) => (
@@ -4685,7 +4749,7 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
           canRedo={historyState.canRedo}
           onUndo={() => void restore(-1)}
           onRedo={() => void restore(1)}
-          onStructureAction={(kind, fieldId, targetId) => runStructure(kind, fieldId, targetId)}
+          onStructureAction={async (kind, fieldId, targetId) => { if (!await runStructure(kind, fieldId, targetId)) throw new Error("The layout change could not be applied."); }}
           draftRevision={() => revision.current}
           persistEdits={persistAgentEdits}
           onDiscardDraft={() => discard.mutate()}
@@ -4698,6 +4762,7 @@ function WebsitePageEditor({ pageId }: { pageId: string }) {
           onOpenChange={setAgentOpen}
           anchor={mode === "visual" ? dockAnchor : null}
           onApplyLocalEdits={(values) => {
+            if (Object.keys(values).some(id => lockedLayers.current.has(id))) { setFailure("Unlock the affected layers before applying an agent change."); return; }
             const merged = { ...latestEdits.current };
             for (const [id, value] of Object.entries(values)) {
               merged[id] = { ...merged[id], ...value };

@@ -17,7 +17,7 @@ export type CapturedHtmlImage = {
 
 export type WebsiteAssetSelection = { url: string; alt: string; preview?: string };
 
-type Asset = { id: string; filename: string; alt: string; url: string; preview: string; byteSize?: number; contentType?: string };
+type Asset = { id: string; filename: string; alt: string; url: string; preview: string; byteSize?: number; contentType?: string; folder?: string };
 /** Videos share the library with pictures (uploaded from a video's own settings) but never fill a picture's place. */
 const isVideo = (asset: { contentType?: string }) => Boolean(asset.contentType?.startsWith("video/"));
 
@@ -593,10 +593,24 @@ export function WebsiteAssetLibrary({
   const [alt, setAlt] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [savingUrl, setSavingUrl] = useState<string | null>(null);
+  const [librarySearch, setLibrarySearch] = useState("");
+  const [folder, setFolder] = useState("*");
+  const [showUsage, setShowUsage] = useState(false);
   const qc = useQueryClient();
   const assets = useQuery({
     queryKey: ["website", "assets", siteId, tierStatus?.userEmail ?? "default"],
     queryFn: ({ signal }) => api.get<Asset[]>(`/website/sites/${siteId}/assets`, signal),
+  });
+  const folders = [...new Set((assets.data ?? []).map(asset => asset.folder ?? ""))].sort();
+  const shownAssets = (assets.data ?? []).filter(asset => (folder === "*" || (asset.folder ?? "") === folder)
+    && `${asset.filename} ${asset.alt} ${asset.folder ?? ""}`.toLowerCase().includes(librarySearch.trim().toLowerCase()));
+  const metadata = useMutation({
+    mutationFn: ({ id, folder }: { id: string; folder: string }) => api.patch(`/website/sites/${siteId}/assets/${id}/metadata`, { folder }),
+    onSuccess: () => { void qc.invalidateQueries({ queryKey: ["website", "assets", siteId] }); },
+  });
+  const usage = useQuery({
+    queryKey: ["website", "asset-usage", siteId], enabled: showUsage,
+    queryFn: ({ signal }) => api.get<{ usageMap: Record<string, { count: number; pages: { id: string; title: string; path: string }[] }> }>(`/website/sites/${siteId}/assets/usage-map`, signal),
   });
 
   const maxUploadBytes = tierStatus?.storage.maxSingleAssetBytes ?? 5_000_000;
@@ -932,8 +946,15 @@ export function WebsiteAssetLibrary({
               {(deleteAsset.error as Error).message}
             </p>
           )}
+          <div className="space-y-2">
+            <label className="block text-xs">Search library<input aria-label="Search site media" className="mt-1 w-full rounded-lg border border-line p-2 text-sm" value={librarySearch} onChange={e => setLibrarySearch(e.target.value)} placeholder="Filename, description or folder" /></label>
+            <label className="block text-xs">Folder<select aria-label="Media folder" className="mt-1 w-full rounded-lg border border-line p-2 text-sm" value={folder} onChange={e => setFolder(e.target.value)}><option value="*">All folders</option><option value="">Unfiled</option>{folders.filter(Boolean).map(item => <option key={item}>{item}</option>)}</select></label>
+            <button type="button" className="text-xs underline" onClick={() => setShowUsage(value => !value)}>{showUsage ? "Hide file usage" : "Show where files are used"}</button>
+            {usage.isFetching && <p role="status" className="text-xs text-muted">Checking page references…</p>}
+            {(metadata.error || usage.error) && <p role="alert" className="text-xs text-danger-text">{(metadata.error || usage.error)?.message}</p>}
+          </div>
           <div className="grid grid-cols-2 gap-3">
-            {assets.data?.map((asset) => (
+            {shownAssets.map((asset) => (
               <div
                 key={asset.id}
                 className="group flex flex-col overflow-hidden rounded-xl border border-line bg-white text-left transition hover:border-blue hover:shadow-sm"
@@ -975,6 +996,9 @@ export function WebsiteAssetLibrary({
                   <span className="truncate text-xs font-medium text-ink" title={asset.filename}>
                     {asset.filename}
                   </span>
+                  {asset.byteSize !== undefined && <span className="text-xs text-muted">{(asset.byteSize / 1024).toFixed(0)} KB</span>}
+                  {access.data?.capabilities.edit && <label className="text-xs text-muted">Folder<input key={`${asset.id}:${asset.folder ?? ""}`} aria-label={`Folder for ${asset.filename}`} maxLength={80} defaultValue={asset.folder ?? ""} placeholder="Unfiled" disabled={metadata.isPending} className="mt-1 w-full rounded border border-line p-1.5 text-xs text-ink" onBlur={e => { const next = e.target.value.trim(); if (next !== (asset.folder ?? "")) metadata.mutate({ id: asset.id, folder: next }); }} /></label>}
+                  {showUsage && usage.data && <span className="text-xs text-muted">{usage.data.usageMap?.[asset.id]?.pages.map(page => page.title).join(", ") || "No page references found"}</span>}
                   <div className="flex items-center gap-1.5">
                     {access.data?.capabilities.edit && !isVideo(asset) && (
                       <button
@@ -1015,6 +1039,7 @@ export function WebsiteAssetLibrary({
             ))}
           </div>
           {assets.data?.length === 0 && <p className="text-xs text-muted">Upload your first image to this website.</p>}
+          {(assets.data?.length ?? 0) > 0 && shownAssets.length === 0 && <p className="text-xs text-muted">No files match this search and folder.</p>}
         </div>
       )}
 

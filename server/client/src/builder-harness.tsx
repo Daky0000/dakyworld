@@ -3,7 +3,7 @@ import { AgentRequests } from "./pages/AgentRequests";
 import type { Demo } from "./lib/types";
 import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter, MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { BrowserRouter, MemoryRouter, Route, Routes, useLocation, Link, createBrowserRouter, RouterProvider } from "react-router-dom";
 import { AuthProvider } from "./lib/auth";
 import { WebsiteEditor } from "./pages/WebsiteEditor";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -39,4 +39,13 @@ function Landed() {
   return <p data-testid="landed">{location.pathname + location.search}</p>;
 }
 
-createRoot(document.getElementById("root")!).render(<React.StrictMode><QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{new URLSearchParams(location.search).has("agentRequests") ? <main className="mx-auto max-w-6xl p-6"><AgentRequests /></main> : new URLSearchParams(location.search).has("analytics") ? <DemoAnalyticsModal demo={{ id: "geo-demo", title: "Geo fixture", businessName: "Fixture" } as Demo} open onClose={() => {}} /> : new URLSearchParams(location.search).has("welcome") ? <MemoryRouter initialEntries={["/website/welcome"]}><AuthProvider><Routes><Route path="/website/welcome" element={<WebsiteWelcomeFlow />} /><Route path="*" element={<Landed />} /></Routes></AuthProvider></MemoryRouter> : new URLSearchParams(location.search).has("publishing") ? <main className="mx-auto max-w-4xl p-6"><PublishingHarness /></main> : new URLSearchParams(location.search).has("deploy") ? <main className="mx-auto max-w-3xl p-6"><WebsiteDeployPanel siteId="demo" /></main> : new URLSearchParams(location.search).has("editor") ? <MemoryRouter initialEntries={["/website/pages/one"]}><AuthProvider><Routes><Route path="/website/pages/:pageId" element={<div style={{ height: "100dvh" }}><WebsiteEditor /></div>} /></Routes></AuthProvider></MemoryRouter> : <BrowserRouter>{new URLSearchParams(location.search).has("interaction") ? <InteractionHarness /> : <Harness />}</BrowserRouter>}</QueryClientProvider></React.StrictMode>);
+function EditorRoutes() {
+  return <AuthProvider><Routes>
+    <Route path="/website/pages/:pageId" element={<div style={{ height: "100dvh" }}><WebsiteEditor /></div>} />
+    <Route path="*" element={<Link to="/website/pages/one">Open editor</Link>} />
+  </Routes></AuthProvider>;
+}
+const historyHarness = new URLSearchParams(location.search).has("browserHistory") ? createBrowserRouter([{ path: "*", element: <EditorRoutes /> }]) : null;
+function EditorHarness() { return historyHarness ? <RouterProvider router={historyHarness} /> : <MemoryRouter initialEntries={["/website/pages/one"]}><EditorRoutes /></MemoryRouter>; }
+
+createRoot(document.getElementById("root")!).render(<React.StrictMode><QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{new URLSearchParams(location.search).has("agentRequests") ? <main className="mx-auto max-w-6xl p-6"><AgentRequests /></main> : new URLSearchParams(location.search).has("analytics") ? <DemoAnalyticsModal demo={{ id: "geo-demo", title: "Geo fixture", businessName: "Fixture" } as Demo} open onClose={() => {}} /> : new URLSearchParams(location.search).has("welcome") ? <MemoryRouter initialEntries={["/website/welcome"]}><AuthProvider><Routes><Route path="/website/welcome" element={<WebsiteWelcomeFlow />} /><Route path="*" element={<Landed />} /></Routes></AuthProvider></MemoryRouter> : new URLSearchParams(location.search).has("publishing") ? <main className="mx-auto max-w-4xl p-6"><PublishingHarness /></main> : new URLSearchParams(location.search).has("deploy") ? <main className="mx-auto max-w-3xl p-6"><WebsiteDeployPanel siteId="demo" /></main> : new URLSearchParams(location.search).has("editor") ? <EditorHarness /> : <BrowserRouter>{new URLSearchParams(location.search).has("interaction") ? <InteractionHarness /> : <Harness />}</BrowserRouter>}</QueryClientProvider></React.StrictMode>);

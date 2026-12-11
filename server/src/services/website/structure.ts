@@ -10,7 +10,7 @@ import { DOCUMENT_KEY, boundedHistory, draftDocument, editingSource, fieldValues
 import { BOOLEAN_ATTRIBUTES, MAX_ATTRIBUTE_CHANGES, TAG_LABEL, attributeProblem, mediaKind, tagOptions, type ElementSettingsChange } from "../../shared/websiteElementSettings.js";
 
 export type StructureAction =
-  | { kind: "remove" | "duplicate" | "before" | "after"; fieldId: string; targetId?: string; force?: boolean }
+  | { kind: "remove" | "duplicate" | "before" | "after" | "inside" | "group"; fieldId: string; targetId?: string; force?: boolean }
   | { kind: "settings"; fieldId: string; settings: ElementSettingsChange }
   | { kind: "undo" | "redo" };
 /**
@@ -368,6 +368,30 @@ export function changeStructure(source: string, values: Record<string, FieldValu
       }
     }
     html = splice(rendered, [{ start: node.end, end: node.end, text: `\n${splice(block, edits)}` }]); selectedId = cloneId;
+  } else if (action.kind === "group") {
+    if (!node.parent || !["body", "div", "section", "article", "aside", "header", "footer", "main"].includes(node.parent.tag)
+      || !["div", "section", "article", "aside", "p", "h1", "h2", "h3", "h4", "h5", "h6", "img", "figure", "ul", "ol", "a", "button"].includes(node.tag)) {
+      throw new StructureError("Only flow content in a normal page container can be grouped.");
+    }
+    const id = freshId();
+    html = splice(rendered, [{ start: node.start, end: node.end, text: `<div data-dw-node="${id}">${block}</div>` }]);
+    selectedId = id;
+    line = `Grouped ${field.label} in a new container`;
+  } else if (action.kind === "inside") {
+    const targetField = fields.find(candidate => candidate.id === action.targetId);
+    const target = targetField?.attrInsert === undefined ? undefined : nodes.get(targetField.attrInsert);
+    if (!target || target === node || !controls[action.targetId!]?.move || !["div", "section", "article", "aside"].includes(target.tag) || target.selfClosing || unclosed(target)
+      || (target.start >= node.start && target.end <= node.end)
+      || !["div", "section", "article", "aside", "p", "h1", "h2", "h3", "h4", "h5", "h6", "img", "figure", "ul", "ol", "a", "button"].includes(node.tag)) {
+      throw new StructureError("Choose a different plain container outside this element. Lists, tables, forms and interactive widgets keep their structure.");
+    }
+    const inShared = (entry: ElementNode) => { let at: ElementNode | null = entry; while (at) { if (attrNode(at, "data-dw-shared")) return true; at = at.parent ?? null; } return false; };
+    let ancestor = target.parent;
+    while (ancestor) { if (["form", "a", "button", "table", "select"].includes(ancestor.tag)) throw new StructureError("Choose a container outside interactive elements, forms and tables."); ancestor = ancestor.parent; }
+    if (inShared(node) || inShared(target) || [...walk(node)].some(child => attrNode(child, "data-dw-shared"))) throw new StructureError("Detach shared elements before moving content between containers.");
+    if ([...walk(target)].some(child => ["form", "table", "select"].includes(child.tag))) throw new StructureError("Choose a container outside forms and tables.");
+    html = splice(rendered, [{ start: node.start, end: node.end, text: "" }, { start: target.innerEnd, end: target.innerEnd, text: block }]);
+    line = `Moved ${field.label} into ${targetField!.label}`;
   } else {
     const targetField = fields.find(field => field.id === action.targetId);
     const target = targetField?.attrInsert === undefined ? undefined : nodes.get(targetField.attrInsert);

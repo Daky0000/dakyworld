@@ -1209,8 +1209,10 @@ ${HAND_TOOL_SCRIPT}
     if (!editing) return;
     post({ type: "text", id: editing.getAttribute("data-dw-field"), html: words(editing), final: !!final });
   }
+  var lockedFields = {};
   function startEdit(el) {
     if (!${allowEditing}) return;
+    if (el && lockedFields[el.getAttribute("data-dw-field")]) return;
     if (!el || !typeable(el) || editing === el) return;
     stopEdit();
     editing = el;
@@ -1478,6 +1480,12 @@ ${HAND_TOOL_SCRIPT}
   window.addEventListener("message", function (event) {
     var data = event.data || {};
     if (event.source !== parent || event.origin !== location.origin || data.source !== "dakyworld-editor") return;
+    if (data.type === "locks") {
+      lockedFields = {};
+      (Array.isArray(data.ids) ? data.ids : []).forEach(function(id) { lockedFields[id] = true; });
+      if (editing && lockedFields[editing.getAttribute("data-dw-field")]) stopEdit();
+      return;
+    }
     if (data.type === "reveal") { sweep(); return; }
     if (data.type === "tool") { hand.setTool(data.tool); return; }
     if (data.type === "handReset") { hand.reset(); return; }

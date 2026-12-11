@@ -11,14 +11,14 @@ const dialogStack: HTMLElement[] = [];
  * label a screen reader could tie to the question, and could not say what a
  * decision would affect in more than one plain line.
  */
-export function useDialogFocus(panel: RefObject<HTMLElement | null>, onCancel: () => void, busy = false) {
+export function useDialogFocus(panel: RefObject<HTMLElement | null>, onCancel: () => void, busy = false, active = true) {
   const cancel = useRef(onCancel);
   const pending = useRef(busy);
   cancel.current = onCancel;
   pending.current = busy;
   useEffect(() => {
     const current = panel.current;
-    if (!current) return;
+    if (!current || !active) return;
     dialogStack.push(current);
     const previous = document.activeElement;
     const initial = panel.current?.querySelector<HTMLElement>("[data-autofocus] button, [data-autofocus]") ?? panel.current;
@@ -47,7 +47,7 @@ export function useDialogFocus(panel: RefObject<HTMLElement | null>, onCancel: (
       if (index >= 0) dialogStack.splice(index, 1);
       if (top && previous instanceof HTMLElement && previous.isConnected) previous.focus();
     };
-  }, [panel]);
+  }, [panel, active]);
 }
 
 /**

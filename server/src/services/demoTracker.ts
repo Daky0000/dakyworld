@@ -487,7 +487,7 @@ export function generateTrackerScript(options: {
         };
 
         var isProposalUrl = window.location.pathname.indexOf("/proposal") === 0;
-        var endpoint = (isProposalUrl ? window.location.pathname.replace(/\/analytics\/?$/, "").replace(/\/+$/, "") : ("/demos/" + encodeURIComponent(SLUG))) + "/analytics";
+        var endpoint = (isProposalUrl ? window.location.pathname.replace(new RegExp("/analytics/?$"), "").replace(new RegExp("/+$"), "") : ("/demos/" + encodeURIComponent(SLUG))) + "/analytics";
         var jsonStr = JSON.stringify(payload);
 
         if (isFinal) {

@@ -39,6 +39,8 @@ const ok = (name: string, value: unknown) => { assert.ok(value, name); checks++;
 const watchBody = FILE_WATCH_SCRIPT.replace(/^<script[^>]*>/, "").replace(/<\/script>$/, "");
 ok("the file watch has no backslash for the template literal to eat", !watchBody.includes("\\"));
 ok("and parses as a script", (() => { new Function(watchBody); return true; })());
+const trackerBody = injectDemoTracker("<body></body>", { slug: "fixture", visitId: "visit", token: "token" }).match(/<script id="dw-demo-tracker">([\s\S]*?)<\/script>/)?.[1];
+ok("the generated analytics script parses before it reaches a visitor", Boolean(trackerBody) && (() => { new Function(trackerBody!); return true; })());
 
 const page = '<!doctype html><html><head><title>t</title><link rel="stylesheet" href="a.css"></head><body><img src="x.png"></body></html>';
 const watched = injectFileWatch(page);

@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { api } from "../lib/api";
 import type { FieldEdit } from "../lib/types";
 import { Button } from "./ui";
+import { useDialogFocus } from "./ConfirmDialog";
 
 type Proposal = {
   explanation: string;
@@ -22,7 +23,7 @@ export function WebsiteAssistant({ pageId, selectedFieldId, fieldLabel, values, 
   selectedFieldId: string | null;
   fieldLabel?: string | null;
   values: Record<string, FieldEdit>;
-  onApply: (changes: Record<string, FieldEdit>, structuralActions?: Array<{ kind: "duplicate" | "remove"; fieldId: string; label: string }>) => void;
+  onApply: (changes: Record<string, FieldEdit>, structuralActions?: Array<{ kind: "duplicate" | "remove"; fieldId: string; label: string }>) => void | Promise<void>;
   onClose: () => void;
 }) {
   const [previewHtml, setPreviewHtml] = useState<string | null>(null);
@@ -34,14 +35,20 @@ export function WebsiteAssistant({ pageId, selectedFieldId, fieldLabel, values, 
   const [proposal, setProposal] = useState<Proposal | null>(null);
   const [proposedAgainst, setProposedAgainst] = useState("");
   const [included, setIncluded] = useState<Set<string>>(new Set());
+  const [includedActions, setIncludedActions] = useState<Set<number>>(new Set());
+  const [applying, setApplying] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
   const promptInput = useRef<HTMLTextAreaElement>(null);
   const mounted = useRef(true);
   const requestId = useRef(0);
   const close = useRef(onClose);
   close.current = onClose;
+  useDialogFocus(panel, () => { if (!applying) close.current(); }, pending || applying);
   const fingerprint = JSON.stringify([pageId, Object.keys(values).sort().map(id => [id, Object.entries(values[id]).sort(([a], [b]) => a.localeCompare(b))])]);
   const stale = proposal !== null && proposedAgainst !== fingerprint;
+  const previewContext = JSON.stringify([fingerprint, proposal, [...included].sort()]);
+  const currentPreviewContext = useRef(previewContext);
+  currentPreviewContext.current = previewContext;
   const groups = useMemo(() => {
     const result = new Map<string, Proposal["changes"]>();
     for (const change of proposal?.changes ?? []) result.set(change.fieldId, [...(result.get(change.fieldId) ?? []), change]);
@@ -50,23 +57,10 @@ export function WebsiteAssistant({ pageId, selectedFieldId, fieldLabel, values, 
 
   useEffect(() => {
     mounted.current = true;
-    const previous = document.activeElement;
     promptInput.current?.focus();
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close.current(); }
-      if (event.key !== "Tab") return;
-      const focusable = Array.from(panel.current?.querySelectorAll<HTMLElement>('button:not([disabled]), textarea:not([disabled]), input:not([disabled]), a[href]') ?? []);
-      const first = focusable[0];
-      const last = focusable.at(-1);
-      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
-      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
-    };
-    document.addEventListener("keydown", onKey, true);
     return () => {
       mounted.current = false;
       requestId.current += 1;
-      document.removeEventListener("keydown", onKey, true);
-      if (previous instanceof HTMLElement) previous.focus();
     };
   }, []);
 
@@ -92,6 +86,7 @@ export function WebsiteAssistant({ pageId, selectedFieldId, fieldLabel, values, 
       setProposal(result);
       setProposedAgainst(fingerprint);
       setIncluded(new Set(Object.keys(result.values)));
+      setIncludedActions(new Set((result.structuralActions ?? []).map((_, index) => index)));
     } catch (caught) {
       if (mounted.current && id === requestId.current) setError(caught instanceof Error ? caught.message : "The assistant could not prepare a suggestion. Please try again.");
     } finally {
@@ -103,22 +98,27 @@ export function WebsiteAssistant({ pageId, selectedFieldId, fieldLabel, values, 
   async function previewProposal() {
     if (!proposal || stale || !included.size) return;
     setPreviewPending(true); setError(null);
+    const requestedContext = previewContext;
     const merged = { ...values };
     for (const [id, patch] of Object.entries(proposal.values)) if (included.has(id)) merged[id] = { ...merged[id], ...patch };
     try {
       const result = await api.post<{ html: string }>(`/website/pages/${encodeURIComponent(pageId)}/assistant/preview`, { values: merged, selectedFieldId: selectionOnly ? selectedFieldId : null });
-      if (mounted.current) setPreviewHtml(result.html);
+      if (mounted.current && currentPreviewContext.current === requestedContext) setPreviewHtml(result.html);
     } catch (error) { if (mounted.current) setError(error instanceof Error ? error.message : "Preview failed."); }
     finally { if (mounted.current) setPreviewPending(false); }
   }
 
-  function apply() {
-    if (!proposal || stale || (!included.size && !proposal.structuralActions?.length)) return;
-    onApply(
+  async function apply() {
+    if (!proposal || stale || applying || (!included.size && !includedActions.size)) return;
+    setApplying(true); setError(null);
+    try {
+      await onApply(
       Object.fromEntries(Object.entries(proposal.values).filter(([id]) => included.has(id))),
-      proposal.structuralActions,
+      proposal.structuralActions?.filter((_, index) => includedActions.has(index)),
     );
     onClose();
+    } catch (error) { setError(error instanceof Error ? error.message : "The suggestion could not be applied. Your draft stays available."); }
+    finally { if (mounted.current) setApplying(false); }
   }
 
   return (
@@ -129,7 +129,7 @@ export function WebsiteAssistant({ pageId, selectedFieldId, fieldLabel, values, 
             <h2 id="website-assistant-title" className="os-overlay-title">Design assistant</h2>
             <p className="mt-1 text-xs text-muted">Describe a change, review it, then add it to your draft.</p>
           </div>
-          <Button variant="ghost" size="sm" onClick={onClose}>Close</Button>
+          <Button variant="ghost" size="sm" disabled={applying} onClick={onClose}>Close</Button>
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
@@ -166,6 +166,7 @@ export function WebsiteAssistant({ pageId, selectedFieldId, fieldLabel, values, 
               <h3 className="font-display text-base">Structural changes</h3>
               {proposal.structuralActions.map((action, i) => (
                 <div key={i} className="flex items-center gap-2 rounded-xl border border-line bg-sunken p-3 text-xs">
+                  <input type="checkbox" aria-label={`Include ${action.kind} ${action.label}`} disabled={applying} checked={includedActions.has(i)} onChange={e => setIncludedActions(current => { const next = new Set(current); if (e.target.checked) next.add(i); else next.delete(i); return next; })} />
                   <span className="font-semibold text-blue uppercase">{action.kind}</span>
                   <span className="text-ink font-medium">{action.label}</span>
                 </div>
@@ -196,8 +197,8 @@ export function WebsiteAssistant({ pageId, selectedFieldId, fieldLabel, values, 
         </div>
         <div className="flex flex-none items-center justify-between gap-4 border-t border-line bg-white px-5 py-4">
           <p className="max-w-[230px] text-xs text-muted">Applied changes appear on your canvas. You can undo them before publishing.</p>
-          <Button variant="accent" disabled={!proposal || stale || (!included.size && !proposal.structuralActions?.length) || pending} onClick={apply}>
-            Apply {included.size + (proposal?.structuralActions?.length ?? 0) || ""}{included.size + (proposal?.structuralActions?.length ?? 0) === 1 ? " change" : " changes"}
+          <Button variant="accent" disabled={!proposal || stale || (!included.size && !includedActions.size) || pending || applying} onClick={() => void apply()}>
+            {applying ? "Applying…" : `Apply ${included.size + includedActions.size} ${included.size + includedActions.size === 1 ? "change" : "changes"}`}
           </Button>
         </div>
       </div>

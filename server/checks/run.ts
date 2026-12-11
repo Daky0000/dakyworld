@@ -18,6 +18,7 @@ const files = readdirSync(here)
   .sort();
 
 let failed = 0;
+const failures: string[] = [];
 for (const file of files) {
   console.log(`\n\u2500\u2500 ${file} ${"\u2500".repeat(Math.max(0, 60 - file.length))}`);
   // Use the installed loader directly; no shell quoting or npx resolution is needed.
@@ -36,8 +37,13 @@ for (const file of files) {
     env: { ...process.env, DEV_NO_AUTH: "true", AGENTS_MODE: process.env.AGENTS_MODE ?? "roster" },
   });
   if (result.error) console.error(`Could not complete ${file}: ${result.error.message}`);
-  if (result.status !== 0) failed += 1;
+  if (result.status !== 0) {
+    failed += 1;
+    failures.push(file);
+    console.error(`${file} failed (exit ${result.status ?? "none"}${result.signal ? `, signal ${result.signal}` : ""}).`);
+  }
 }
 
 console.log(`\n${files.length - failed} of ${files.length} check file(s) passed`);
+if (failures.length) console.error(`Failed checks: ${failures.join(", ")}`);
 process.exit(failed > 0 ? 1 : 0);

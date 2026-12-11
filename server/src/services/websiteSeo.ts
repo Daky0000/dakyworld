@@ -1,13 +1,14 @@
 import { isWordPressSite } from "./websiteWordPress.js";
+import { websiteStaticPreview } from "./websiteStaticPreview.js";
 import { randomUUID } from "node:crypto";
 import tls from "node:tls";
-import type { Request, Response, Router } from "express";
+import type { NextFunction, Request, Response, Router } from "express";
 import { Prisma, type Site, type SitePage } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
 import { probeWebsiteUrl, resolveWebsiteAddress } from "../lib/websiteFetch.js";
 import { commitFiles, readRepoMetadata, updateRepoMetadata, type RepoMetadata } from "../lib/github.js";
-import { decodeEntities, discoverFields, editingSource, restoreDocument, type FieldValue } from "./website/index.js";
+import { decodeEntities, discoverFields, editingSource, restoreDocument, applyValues, fieldValues, sourceHash, type FieldValue } from "./website/index.js";
 import {
   pageSource,
   publishPages,
@@ -994,7 +995,7 @@ export function registerWebsiteSeoRoutes(
   });
 
   // 9. (#4) 1-Click Global Font & Brand Theme Switcher (Google Fonts + Palette)
-  router.post("/sites/:siteId/seo/brand-theme", async (req: Request, res: Response, next) => {
+  const brandThemeHandler = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const site = await access.loadSite(req, req.params.siteId);
       const body = z
@@ -1007,6 +1008,8 @@ export function registerWebsiteSeoRoutes(
           surfaceColor: z.string().max(30).optional().default("#FFFFFF"),
           textColor: z.string().max(30).optional().default("#08101F"),
           applyColorOverrides: z.boolean().optional().default(false),
+          ifRevision: z.number().int().nonnegative().optional(),
+          sourceHash: z.string().max(100).optional(),
         })
         .parse(req.body ?? {});
 
@@ -1055,6 +1058,8 @@ export function registerWebsiteSeoRoutes(
       };
 
       const source = await pageSource(site, page);
+      if (body.ifRevision !== undefined && body.ifRevision !== page.draftRevision) throw new WebsiteError(409, "The draft changed after the theme preview. Preview it again before applying.");
+      if (body.sourceHash && body.sourceHash !== sourceHash(source.html)) throw new WebsiteError(409, "The source changed after the theme preview. Preview it again before applying.");
       const existingDraft = (page.draft ?? {}) as Record<string, FieldValue>;
       let html = editingSource(source.html, existingDraft);
       const before = html;
@@ -1093,6 +1098,7 @@ export function registerWebsiteSeoRoutes(
         }
       }
 
+      if (req.path.endsWith("/preview")) return res.set("Cache-Control", "no-store").json({ html: await websiteStaticPreview(site, page, applyValues(html, fieldValues(existingDraft)).html), revision: page.draftRevision, sourceHash: sourceHash(source.html) });
       const docDraft = restoreDocument(source.html, existingDraft, html, label);
       await writeToolEdit(req, site.id, page, { before, after: html }, {
         draft: { ...existingDraft, ...docDraft } as unknown as Prisma.InputJsonValue,
@@ -1102,7 +1108,9 @@ export function registerWebsiteSeoRoutes(
     } catch (err) {
       next(err);
     }
-  });
+  };
+  router.post("/sites/:siteId/seo/brand-theme", brandThemeHandler);
+  router.post("/sites/:siteId/seo/brand-theme/preview", brandThemeHandler);
 
   // 10. (#5) Client-Ready SEO & Website Optimization Report Generator
   router.get("/sites/:siteId/pages/:pageId/report", async (req: Request, res: Response, next) => {

@@ -4860,6 +4860,8 @@ model SitePage {
   editCountedOn  DateTime? @db.Date
 
   versions           SitePageVersion[]
+  checkpoints        SiteDraftCheckpoint[]
+  editorPresence     SiteEditorPresence[]
   sharedInstances    SharedElementInstance[]
   publishJobs        PublishJob[]
   reviewLinks        ReviewLink[]
@@ -4887,6 +4889,34 @@ model SitePage {
 /// whole HTML is kept rather than a diff, because the point of the record is to
 /// be able to put a page back without needing anything else to still be true —
 /// not the repository's history, not the parser, not the field ids.
+model SiteDraftCheckpoint {
+  id         String   @id @default(cuid())
+  page       SitePage @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  pageId     String
+  name       String
+  automatic  Boolean  @default(false)
+  revision   Int
+  sourceHash String
+  values     Json
+  actorName  String
+  createdAt  DateTime @default(now())
+
+  @@index([pageId, createdAt])
+}
+
+model SiteEditorPresence {
+  pageId    String
+  page      SitePage @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  userId    String
+  sessionId String
+  name      String
+  fieldId   String?
+  updatedAt DateTime @updatedAt
+
+  @@id([pageId, userId, sessionId])
+  @@index([updatedAt])
+}
+
 model SitePageVersion {
   id     String   @id @default(cuid())
   page   SitePage @relation(fields: [pageId], references: [id], onDelete: Cascade)
@@ -5158,6 +5188,7 @@ model SharedElementInstance {
 }
 
 model SiteAsset {
+  folder String @default("")
   id          String @id @default(cuid())
   site        Site   @relation(fields: [siteId], references: [id], onDelete: Cascade)
   siteId      String
