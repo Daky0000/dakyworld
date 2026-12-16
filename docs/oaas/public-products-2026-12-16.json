@@ -1,0 +1,170 @@
+{
+  "includedWithRetainer": "Included at no extra cost with every DakyXTech retainer. 3-month promotional pricing reverts to standard price after month 3.",
+  "currencies": [
+    "GHS"
+  ],
+  "defaultCurrency": "GHS",
+  "products": [
+    {
+      "key": "website-builder",
+      "name": "Starter (Editor)",
+      "tagline": "Self-service website editing, 50 MB media storage, 3 HTML imports and 30 edits a month.",
+      "prices": {
+        "GHS": {
+          "currency": "GHS",
+          "promoMonthly": "36.00",
+          "promoDisplay": "36",
+          "promoLabel": "GHS 36",
+          "standardMonthly": "60.00",
+          "standardDisplay": "60",
+          "standardLabel": "GHS 60",
+          "display": "GHS 36 (GHS 60)"
+        }
+      },
+      "currency": "GHS",
+      "monthly": "36.00",
+      "monthlyDisplay": "36",
+      "standardMonthly": "60.00",
+      "standardMonthlyDisplay": "60",
+      "priceDisplay": "GHS 36 (GHS 60)",
+      "promoMonths": 3,
+      "storageQuotaLabel": "50 MB",
+      "importsLimitLabel": "3 imports / mo",
+      "editsLimitLabel": "30 page edits / mo (a page counts once a day)",
+      "features": {
+        "visualEditor": true,
+        "mediaLibrary": true,
+        "themeSettings": false,
+        "seoInspector": false,
+        "aiAssistant": false,
+        "aiBuilderAgent": true,
+        "sourceCodeEditor": false,
+        "pullRequestPublish": false,
+        "brandPresets": false
+      },
+      "featureHighlights": [
+        "50 MB Media Library storage (up to 2 MB/file)",
+        "Up to 3 HTML page imports per month",
+        "30 page edits a month \u2014 a page counts once a day, however many changes you make",
+        "Visual Layout & Style Inspector",
+        "AI Builder Agent (30 credits/mo, up to 5 requests a day)",
+        "1 website \u00b7 up to 2 team members"
+      ],
+      "restrictedFeatures": [
+        "Global Theme Palette & Color Tokens (Pro+)",
+        "Page SEO Inspector & Metadata Auditor (Pro+)",
+        "AI Copy & Layout Assistant (Pro+)",
+        "Raw HTML/JSX Source Code Editor & GitHub PRs (Business)"
+      ],
+      "setup": null,
+      "setupDisplay": null,
+      "path": "/website-builder",
+      "updatedAt": "2026-12-16T19:49:23.458Z"
+    },
+    {
+      "key": "website-care",
+      "name": "Pro (Website Care)",
+      "tagline": "Global theme system, SEO inspector, AI assistant, 500 MB media storage, 15 imports and 200 edits a month.",
+      "prices": {
+        "GHS": {
+          "currency": "GHS",
+          "promoMonthly": "120.00",
+          "promoDisplay": "120",
+          "promoLabel": "GHS 120",
+          "standardMonthly": "192.00",
+          "standardDisplay": "192",
+          "standardLabel": "GHS 192",
+          "display": "GHS 120 (GHS 192)"
+        }
+      },
+      "currency": "GHS",
+      "monthly": "120.00",
+      "monthlyDisplay": "120",
+      "standardMonthly": "192.00",
+      "standardMonthlyDisplay": "192",
+      "priceDisplay": "GHS 120 (GHS 192)",
+      "promoMonths": 3,
+      "storageQuotaLabel": "500 MB",
+      "importsLimitLabel": "15 imports / mo",
+      "editsLimitLabel": "200 page edits / mo (a page counts once a day)",
+      "features": {
+        "visualEditor": true,
+        "mediaLibrary": true,
+        "themeSettings": true,
+        "seoInspector": true,
+        "aiAssistant": true,
+        "aiBuilderAgent": true,
+        "sourceCodeEditor": false,
+        "pullRequestPublish": false,
+        "brandPresets": true
+      },
+      "featureHighlights": [
+        "500 MB Media Library storage (up to 5 MB/file)",
+        "Up to 15 HTML page imports per month",
+        "200 page edits a month \u2014 a page counts once a day, however many changes you make",
+        "Global Theme Color System & Brand Presets",
+        "Full Page SEO Inspector & Metadata Auditor",
+        "AI Builder Agent & Copy Assistant (100 credits/mo, up to 10 requests a day)",
+        "Up to 3 websites \u00b7 5 team members"
+      ],
+      "restrictedFeatures": [
+        "Raw HTML/JSX Source Code Editor & GitHub PRs (Business)"
+      ],
+      "setup": null,
+      "setupDisplay": null,
+      "path": "/website-builder",
+      "updatedAt": "2026-12-16T19:49:23.493Z"
+    },
+    {
+      "key": "managed-website",
+      "name": "Business (Managed Website)",
+      "tagline": "5 GB media storage, unlimited imports and edits, Autonomous AI Builder Agent, source code editor and priority technical oversight.",
+      "prices": {
+        "GHS": {
+          "currency": "GHS",
+          "promoMonthly": "300.00",
+          "promoDisplay": "300",
+          "promoLabel": "GHS 300",
+          "standardMonthly": "540.00",
+          "standardDisplay": "540",
+          "standardLabel": "GHS 540",
+          "display": "GHS 300 (GHS 540)"
+        }
+      },
+      "currency": "GHS",
+      "monthly": "300.00",
+      "monthlyDisplay": "300",
+      "standardMonthly": "540.00",
+      "standardMonthlyDisplay": "540",
+      "priceDisplay": "GHS 300 (GHS 540)",
+      "promoMonths": 3,
+      "storageQuotaLabel": "5 GB",
+      "importsLimitLabel": "Unlimited imports",
+      "editsLimitLabel": "Unlimited edits",
+      "features": {
+        "visualEditor": true,
+        "mediaLibrary": true,
+        "themeSettings": true,
+        "seoInspector": true,
+        "aiAssistant": true,
+        "aiBuilderAgent": true,
+        "sourceCodeEditor": true,
+        "pullRequestPublish": true,
+        "brandPresets": true
+      },
+      "featureHighlights": [
+        "5 GB Media Library storage (up to 2 GB/file)",
+        "Unlimited HTML page imports & unlimited edits",
+        "Global Theme System, Brand Presets & SEO Inspector",
+        "Autonomous AI Builder Agent & Copy Assistant (300 credits/mo, up to 50 requests a day)",
+        "Full Raw Source Code Editor & GitHub Pull Request publishing",
+        "Up to 10 websites \u00b7 15 team members \u00b7 Priority support"
+      ],
+      "restrictedFeatures": [],
+      "setup": null,
+      "setupDisplay": null,
+      "path": "/website-builder",
+      "updatedAt": "2026-12-16T19:49:23.525Z"
+    }
+  ]
+}

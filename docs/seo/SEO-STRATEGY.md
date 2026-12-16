@@ -95,3 +95,8 @@ Published copy deliberately does not state these, because they are not yet decid
 8. Evidence and permission for the named clients and the figures on the homepage (30+, 70%, 48h).
 9. Customer portal (`app.dakyx.com`) timing. Nothing on the site claims it exists.
 10. Legal/financial sign-off for GHS/USD billing.
+
+
+## OaaS positioning update, 16 December 2026
+
+The external technology team position now leads with business problems and desired improvements. Outcome-as-a-Service describes coordinated, scoped delivery and ongoing improvement, not guaranteed business results. Products remain a distinct purchase path. Shared company schema and the AI brief use this description consistently. Historical evidence and unverified case-study permissions remain release review items. Public contact calls to action describe a business discussion while the contact form remains an enquiry flow.

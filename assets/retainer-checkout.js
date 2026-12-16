@@ -45,7 +45,7 @@
 
   document.getElementById('retainerPlan').value = key;
   document.title = 'Subscribe to ' + plan.label + ' | DakyXTech®';
-  set('retainerTitle', 'Subscribe to ' + plan.label);
+  set('retainerTitle', 'Start your ' + plan.label + ' partnership.');
   set('retainerPlanName', plan.label);
   set('retainerPlanDesc', plan.desc);
   set('retainerSummaryTitle', plan.label);

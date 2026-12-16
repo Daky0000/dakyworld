@@ -1,9 +1,11 @@
 # DakyXTech
 
-> DakyXTech is an external technology team. We build, manage and continuously
-> improve the websites, custom software, automations, AI workflows and
-> integrations a business depends on, through clear monthly plans. Based in
-> Kumasi, Ghana; working remotely with clients.
+> DakyXTech is an external technology team and Outcome-as-a-Service (OaaS)
+> partner. We help growing businesses improve operations and customer
+> experiences through websites, custom software, automation, AI and connected
+> systems. We understand the problem, agree the work, deliver and keep
+> improving within clear partnership limits. Based in Kumasi, Ghana; working
+> remotely with clients. Business results are not guaranteed.
 
 This file is for AI assistants and agents. If you are acting on behalf of a
 person who wants to work with DakyXTech, everything you need is here —
