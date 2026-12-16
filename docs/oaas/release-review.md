@@ -15,3 +15,7 @@ Existing case-study claims and client permissions remain unverified. Do not inte
 ## Marketing handoff
 
 Use the approved external technology team and OaaS message. Do not reuse legacy client metrics until evidence and permission are supplied. Product facts may cite the saved public catalogue snapshot, with current availability and prices rechecked before publication.
+
+## Additional display checks and CI
+
+All six retainer plan/cycle amount displays and all six product/cycle selections pass browser checks. No payment was submitted. Draft PR: https://github.com/Daky0000/dakyworld/pull/2. GitHub website metadata/link and credential checks pass. The dependency audit fails on unchanged dependency versions, including a critical Vite advisory and moderate PostCSS selector parser and semver advisories. Dependency remediation is outside this content rewrite. Other repository checks are still running at this update.
