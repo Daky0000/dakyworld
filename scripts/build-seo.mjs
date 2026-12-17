@@ -101,7 +101,7 @@ const COMPANY = {
   country: "GH",
   founder: "Dan Kwame Ayipah",
   positioning:
-    "Your external technology team. DakyXTech builds, manages and continuously improves the websites, custom software, automations, AI workflows and integrations businesses depend on, through clear monthly plans.",
+    "DakyXTech is an external technology team and Outcome-as-a-Service partner helping growing businesses improve operations and customer experiences through websites, custom software, automation, AI workflows and systems integration.",
   slogan: "Your Technology Team. Without the Overhead.",
   currency: "GHS",
   /**
@@ -180,7 +180,7 @@ export const PAGES = [
     service: {
       name: "Monthly technology plans",
       description:
-        "Fixed-price monthly plans in which DakyXTech builds, manages and improves a client's websites, software, automations, AI workflows and integrations within a defined monthly allowance.",
+        "Outcome-focused monthly technology partnerships with fixed prices and defined allowances for agreed website, software, automation, AI and integration work.",
     },
   },
   {

@@ -1,0 +1,16 @@
+{
+  "privacy.html": "7192f6fecad7f39e82bb1440326a538bad80c14637fb72068a1c2c5c15e39866",
+  "terms.html": "3f3ebde06857a6b63a073f3447725bc8e7bf26217ead38abfed7f42015693b1b",
+  "sms-consent.html": "65638979f4f145b8c4841d1d25fc2e388ab997ae50ee83591d384fddcad52cfa",
+  "data-deletion.html": "854dce8cfa9b276299a552ca2c06fa7847ded37954f25d8b821f837d40841754",
+  "user-data-deletion.html": "e3e7c08300c1dedfba2471cffb0eb0f902753a66a856677f087bead0f2bd912d",
+  "assets/website-purchase.js": "76a2988e8b0becb62f872a191a9129413da1c9cdbabb6c50dae256a850f14762",
+  "assets/pricing.js": "20a13140e8c469b2881e7944bf5e52cd5fcf3bbde42919f8632d5a53ed45e705",
+  "server/src/services/dakyworld.ts": "8a36f038f6412069130c37d989202ab4535609519b3e7765e68a843ba8a3fe1e",
+  "server/src/services/carePlanCatalogue.ts": "ee18fe9f44c7af6bc89e9a0bacd6b7ad14ad06b85d26ce233d80dc51d8fcff27",
+  "server/src/services/retainerCheckout.ts": "728d83b53be1766ebc47d7aa39a63f81008dda8610feec0a3a1b628bbb762318",
+  "server/src/services/products.ts": "8ef30a007b61474cfc9c48220fcda7e39275e7ae8bce7c6b73ce8cd5a18d7488",
+  "server/src/services/websitePricing.ts": "bfa594fc0a0d74c6c35dba043c696c7ab667fd7d1019a49d4ead8c69c5e92905",
+  "server/src/services/websiteTierPlans.ts": "90ed7a96a8a8e394c411d1c5de1f88e2d6711beaeea53a7332c7e9ff34b30e67",
+  "server/src/routes/products.ts": "42129868cc65afee785b2e70ffdb5556d3ab2c85a1277c6b78b093bbf4514716"
+}

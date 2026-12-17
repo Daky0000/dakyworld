@@ -1,5 +1,7 @@
 # Marketing website content architecture
 
+DakyXTech is an external technology team and Outcome-as-a-Service partner. Lead with the business problem, the desired improvement and the agreed delivery. Products support defined needs and are not the company identity.
+
 The website has two primary routes to an offer: Products for defined software capabilities, and Services for work scoped around a business. The homepage introduces both. Work provides evidence, How We Work explains delivery, Pricing explains service partnerships, and Contact provides a shared enquiry route.
 
 ## Product hierarchy

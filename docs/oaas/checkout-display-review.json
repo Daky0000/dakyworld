@@ -1,0 +1,80 @@
+[
+  {
+    "plan": "foundation",
+    "cycle": "monthly",
+    "total": "GHS 3,150",
+    "correct": true
+  },
+  {
+    "plan": "foundation",
+    "cycle": "annual",
+    "total": "GHS 37,800",
+    "correct": true
+  },
+  {
+    "plan": "growth",
+    "cycle": "monthly",
+    "total": "GHS 8,400",
+    "correct": true
+  },
+  {
+    "plan": "growth",
+    "cycle": "annual",
+    "total": "GHS 100,800",
+    "correct": true
+  },
+  {
+    "plan": "transformation",
+    "cycle": "monthly",
+    "total": "GHS 19,600",
+    "correct": true
+  },
+  {
+    "plan": "transformation",
+    "cycle": "annual",
+    "total": "GHS 235,200",
+    "correct": true
+  },
+  {
+    "product": "website-builder",
+    "cycle": "monthly",
+    "selected": "website-builder",
+    "billingCycle": "monthly",
+    "correct": true
+  },
+  {
+    "product": "website-builder",
+    "cycle": "annual",
+    "selected": "website-builder",
+    "billingCycle": "annual",
+    "correct": true
+  },
+  {
+    "product": "website-care",
+    "cycle": "monthly",
+    "selected": "website-care",
+    "billingCycle": "monthly",
+    "correct": true
+  },
+  {
+    "product": "website-care",
+    "cycle": "annual",
+    "selected": "website-care",
+    "billingCycle": "annual",
+    "correct": true
+  },
+  {
+    "product": "managed-website",
+    "cycle": "monthly",
+    "selected": "managed-website",
+    "billingCycle": "monthly",
+    "correct": true
+  },
+  {
+    "product": "managed-website",
+    "cycle": "annual",
+    "selected": "managed-website",
+    "billingCycle": "annual",
+    "correct": true
+  }
+]
